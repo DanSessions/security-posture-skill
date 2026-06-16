@@ -1,0 +1,10 @@
+.worktrees/
+__pycache__/
+*.pyc
+*.pyo
+
+# Local Claude Code settings (personal paths, not for distribution)
+.claude/settings.local.json
+
+# macOS
+.DS_Store
