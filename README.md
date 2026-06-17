@@ -105,7 +105,7 @@ snyk auth
 
 ## Design
 
-The full design spec is in [`docs/specs/2026-06-14-security-posture-skill-design.md`](docs/specs/2026-06-14-security-posture-skill-design.md).
+The full design spec is in [`docs/specs/2026-06-16-security-posture-skill-design.md`](docs/specs/2026-06-16-security-posture-skill-design.md).
 
 ## License
 
