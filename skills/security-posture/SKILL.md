@@ -141,7 +141,7 @@ If Step 3 returned `pr:<number>`, add `pullRequest: <number>`. After the MCP cal
 Call the MCP tool directly:
 
 ```
-mcp__sonarqube__search_security_hotspots(projectKey: <PROJECT_KEY>, statuses: ["TO_REVIEW", "REVIEWED"])
+mcp__sonarqube__search_security_hotspots(projectKey: $PROJECT_KEY, statuses: ["TO_REVIEW"])
 ```
 
 If Step 3 returned `pr:<number>`, add `pullRequest: <number>`. `ACKNOWLEDGED` is a resolution sub-status within `REVIEWED`, not a top-level status. After the MCP call completes, use the **Write tool** to save the full JSON result to `~/.cache/security-posture/sonar_hotspots.json` so `build-action-list.py` can read it.
