@@ -10,6 +10,16 @@ All script calls use the literal `~/` prefix — do **not** use variables or `$H
 
 ---
 
+## Step 0: Clean Up Cache
+
+Remove stale files from previous runs before gathering new data:
+
+```bash
+~/.claude/skills/security-posture/scripts/cleanup-cache.sh
+```
+
+---
+
 ## Step 1: Check Prerequisites
 
 Both tools must be available before proceeding. If either check fails, stop immediately — do not produce a partial report.
