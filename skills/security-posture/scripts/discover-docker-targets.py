@@ -3,10 +3,8 @@
 Discovers Docker Compose services that have a build section and a built image.
 
 Strategy:
-  1. docker compose config  → project name, service build config, container_name per service
-  2. docker compose images  → ContainerName → Repository:Tag
-  3. Join on container_name to pair each service's Dockerfile with its built image.
-     Falls back to "<project>-<service>-1" if container_name is not explicitly set.
+  1. docker compose config  → project name, service build config, image name per service
+  2. docker image inspect   → verify each resolved image actually exists locally
 
 Exit codes:
   0  — targets written to ~/.cache/security-posture/docker_targets.json
@@ -43,34 +41,21 @@ if not build_services:
     print("No services with a build section found — skipping container scan", file=sys.stderr)
     sys.exit(1)
 
-# Step 2: get built images — ContainerName → "Repository:Tag"
-images_json, rc = run(["docker", "compose", "images", "--format", "json"])
-images = json.loads(images_json) if images_json else []
-
-if not images:
-    print("No built images found. Run 'docker compose build' then re-run /security-posture.", file=sys.stderr)
-    sys.exit(2)
-
-image_by_container = {
-    entry["ContainerName"]: f"{entry['Repository']}:{entry['Tag']}"
-    for entry in images
-    if entry.get("Repository") and entry.get("Repository") != "<none>"
-}
-
-# Step 3: match each build service to its built image
+# Step 2: for each build service, resolve the image name and verify it exists locally
 targets = []
 for svc, cfg in build_services.items():
-    container_name = cfg.get("container_name") or f"{project_name}-{svc}-1"
-    image = image_by_container.get(container_name)
-    if not image:
-        continue  # service exists but hasn't been built yet
+    # docker compose config resolves the image name for build services
+    image_name = cfg.get("image") or f"{project_name}-{svc}"
+    _, rc = run(["docker", "image", "inspect", "--format", "{{.Id}}", image_name])
+    if rc != 0:
+        continue  # image not built yet
 
     build = cfg["build"]
     context = build.get("context", ".")
     dockerfile = build.get("dockerfile", "Dockerfile")
     targets.append({
         "service": svc,
-        "image": image,
+        "image": image_name,
         "dockerfile": os.path.join(context, dockerfile),
     })
 
