@@ -108,7 +108,7 @@ When the output is `default`, omit `--pr` from all subsequent tool calls and lab
 
 ---
 
-## Step 4: Gather SonarQube Data
+## Step 4: Gather Data
 
 Run all three in parallel.
 
