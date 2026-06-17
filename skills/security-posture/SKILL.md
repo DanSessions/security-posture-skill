@@ -146,6 +146,45 @@ Gather the raw issues only — filtering runs in Step 5:
 
 Replace `<PROJECT_KEY>` with the value resolved in Step 2. If Step 3 returned `pr:<number>`, append `--pr <number>`. If Step 3 returned `default`, pass no additional arguments.
 
+### 4d: Snyk OSS Dependencies
+
+```bash
+~/.claude/skills/security-posture/scripts/gather-snyk-oss.sh
+~/.claude/skills/security-posture/scripts/deduplicate-snyk-oss.py
+```
+
+Non-zero exit from the gather script is expected when vulnerabilities exist — always run deduplication regardless.
+
+### 4e: Snyk Container
+
+**Step 1 — Discover what to scan:**
+```bash
+~/.claude/skills/security-posture/scripts/discover-docker-targets.py
+```
+
+Check the exit code:
+- Exit 1 → docker compose not available. Skip the container section, note it in the report.
+- Exit 2 → compose available but no images built. Stop and tell the user: `"Run docker compose build, then re-run /security-posture."` Do not continue with the container section.
+- Exit 0 → proceed.
+
+**Step 2 — Scan all targets in parallel:**
+```bash
+~/.claude/skills/security-posture/scripts/scan-all-container-images.py
+```
+
+**Step 3 — Deduplicate across images:**
+```bash
+~/.claude/skills/security-posture/scripts/deduplicate-container-findings.py
+```
+
+### 4f: Extract Snyk Recommendations
+
+```bash
+~/.claude/skills/security-posture/scripts/extract-snyk-recommendations.py
+```
+
+Reads `snyk_oss.json` and all `snyk_container_*.json` files. Writes `snyk_recommendations.json`.
+
 ---
 
 ## Step 5: Print Counts
