@@ -3,10 +3,9 @@
 Discovers Docker Compose services that have a build section and a built image.
 
 Strategy:
-  1. docker compose config  → project name, service build config, container_name per service
-  2. docker compose images  → ContainerName → Repository:Tag
-  3. Join on container_name to pair each service's Dockerfile with its built image.
-     Falls back to "<project>-<service>-1" if container_name is not explicitly set.
+  1. docker compose config --format json  → service build config + project name
+  2. image name: cfg["image"] if set, else "{project_name}-{service}"
+  3. docker images --format {{.ID}} <image>  → verify each resolved image actually exists locally
 
 Exit codes:
   0  — targets written to ~/.cache/security-posture/docker_targets.json
@@ -28,7 +27,7 @@ def run(args):
     return result.stdout.strip(), result.returncode
 
 
-# Step 1: get compose config — project name, service build config, container names
+# Step 1: get compose config — identify which services have a build section
 config_json, rc = run(["docker", "compose", "config", "--format", "json"])
 if rc != 0:
     print("docker compose not available — skipping container scan", file=sys.stderr)
@@ -43,34 +42,20 @@ if not build_services:
     print("No services with a build section found — skipping container scan", file=sys.stderr)
     sys.exit(1)
 
-# Step 2: get built images — ContainerName → "Repository:Tag"
-images_json, rc = run(["docker", "compose", "images", "--format", "json"])
-images = json.loads(images_json) if images_json else []
-
-if not images:
-    print("No built images found. Run 'docker compose build' then re-run /security-posture.", file=sys.stderr)
-    sys.exit(2)
-
-image_by_container = {
-    entry["ContainerName"]: f"{entry['Repository']}:{entry['Tag']}"
-    for entry in images
-    if entry.get("Repository") and entry.get("Repository") != "<none>"
-}
-
-# Step 3: match each build service to its built image
+# Step 2 & 3: resolve image name and verify it exists locally
 targets = []
 for svc, cfg in build_services.items():
-    container_name = cfg.get("container_name") or f"{project_name}-{svc}-1"
-    image = image_by_container.get(container_name)
-    if not image:
-        continue  # service exists but hasn't been built yet
+    image_name = cfg.get("image") or f"{project_name}-{svc}"
+    image_id, _ = run(["docker", "images", "--format", "{{.ID}}", image_name])
+    if not image_id:
+        continue  # image not built yet
 
     build = cfg["build"]
     context = build.get("context", ".")
     dockerfile = build.get("dockerfile", "Dockerfile")
     targets.append({
         "service": svc,
-        "image": image,
+        "image": image_name,
         "dockerfile": os.path.join(context, dockerfile),
     })
 
