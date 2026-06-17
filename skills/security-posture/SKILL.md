@@ -87,7 +87,7 @@ Run /sonar-integrate to configure SonarQube for this project, then re-run /secur
 Parse any `--pr` argument passed to the skill:
 
 ```bash
-~/.claude/skills/security-posture/scripts/resolve-branch.sh [--pr <number>]
+~/.claude/skills/security-posture/scripts/resolve-pr.sh [--pr <number>]
 ```
 
 Output is one of:
