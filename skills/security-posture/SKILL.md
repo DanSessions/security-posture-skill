@@ -165,7 +165,16 @@ SonarQube — <project> (<branch>)
   Vulnerabilities: N Blocker · N Critical · N Major · N Minor · N Info
 ```
 
-For the Quality Gate, read `~/.cache/security-posture/sonar_quality_gate.json` and report the overall status plus any failing security conditions.
+For the Quality Gate, read `~/.cache/security-posture/sonar_quality_gate.json` and report the overall status plus any failing security conditions. Translate `metricKey` values to display names using this mapping:
+
+| metricKey | Display name |
+|---|---|
+| `new_security_rating` | New Security Rating |
+| `security_rating` | Security Rating |
+| `new_security_hotspots_reviewed` | New Security Hotspots Reviewed |
+| `security_hotspots_reviewed` | Security Hotspots Reviewed |
+
+For any `metricKey` not in the table, display it as-is.
 
 For Security Hotspots, read `~/.cache/security-posture/sonar_hotspots.json` and count entries where `status` is `TO_REVIEW`.
 
