@@ -1,0 +1,24 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(~/.claude/skills/security-posture/scripts/*)",
+      "Write(~/.cache/security-posture/sonar_quality_gate.json)",
+      "Write(~/.cache/security-posture/sonar_hotspots.json)",
+      "Bash(sonar *)",
+      "Bash(snyk test *)",
+      "Bash(snyk code test *)",
+      "Bash(snyk container test *)",
+      "Bash(snyk --version*)",
+      "Bash(snyk whoami*)",
+      "mcp__sonarqube__get_project_quality_gate_status",
+      "mcp__sonarqube__search_security_hotspots",
+      "mcp__sonarqube__search_sonar_issues_in_projects",
+      "mcp__sonarqube__search_my_sonarqube_projects",
+      "mcp__sonarqube__show_security_hotspot",
+      "mcp__sonarqube__show_rule",
+      "mcp__sonarqube__list_quality_gates",
+      "mcp__sonarqube__search_dependency_risks",
+      "mcp__sonarqube__get_component_measures"
+    ]
+  }
+}
