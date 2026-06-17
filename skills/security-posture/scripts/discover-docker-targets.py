@@ -60,7 +60,7 @@ for svc, cfg in build_services.items():
     })
 
 if not targets:
-    print("No built images found. Run 'docker compose build' then re-run /security-posture.", file=sys.stderr)
+    print("No built image matched a service with a build section. Run 'docker compose build' then re-run /security-posture.", file=sys.stderr)
     sys.exit(2)
 
 with open(OUTPUT, "w") as f:

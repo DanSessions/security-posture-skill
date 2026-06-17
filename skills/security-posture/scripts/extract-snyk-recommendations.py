@@ -72,13 +72,13 @@ base_image_services: dict[str, list[str]] = defaultdict(list)
 # Track package upgrade recommendations across services
 # key: (base_image, package_family) → {services, vulns, breakdown}
 package_upgrades: dict[tuple, dict] = defaultdict(
-    lambda: {"services": [], "vulns": 0, "breakdown": defaultdict(int), "detail": ""}
+    lambda: {"services": set(), "vulns": 0, "breakdown": defaultdict(int), "detail": ""}
 )
 
 for path in sorted(glob.glob(CONTAINER_PATTERN)):
     if path.endswith("_deduped.json"):
         continue
-    service = os.path.basename(path).replace("snyk_container_", "").replace(".json", "")
+    service = os.path.basename(path).removeprefix("snyk_container_").removesuffix(".json")
     with open(path) as f:
         data = json.load(f)
 
@@ -103,21 +103,22 @@ for path in sorted(glob.glob(CONTAINER_PATTERN)):
         family = package_family(target)
         key = (base_image, family)
         entry = package_upgrades[key]
-        if service not in entry["services"]:
-            entry["services"].append(service)
+        entry["services"].add(service)
         entry["vulns"] += 1
         entry["breakdown"][v.get("severity", "low")] += 1
         entry["detail"] = target  # keep last seen (most specific version)
+
+# Pre-group upgrades by base image for O(1) lookup in the emit loop
+upgrades_by_base: dict[str, list] = defaultdict(list)
+for (base_img, fam), entry in package_upgrades.items():
+    upgrades_by_base[base_img].append((fam, entry))
 
 # Emit base image recommendations, absorbing package upgrades for the same base image
 absorbed_keys: set[tuple] = set()
 for base_image, services in base_image_services.items():
     combined_breakdown: dict[str, int] = defaultdict(int)
     resolves = []
-    for key, entry in package_upgrades.items():
-        pkg_base, family = key
-        if pkg_base != base_image:
-            continue
+    for family, entry in upgrades_by_base.get(base_image, []):
         for sev, count in entry["breakdown"].items():
             combined_breakdown[sev] += count
         resolves.append({
@@ -126,7 +127,7 @@ for base_image, services in base_image_services.items():
             "severity_breakdown": dict(entry["breakdown"]),
             "detail": entry["detail"],
         })
-        absorbed_keys.add(key)
+        absorbed_keys.add((base_image, family))
 
     breakdown = dict(combined_breakdown)
     recommendations.append({
@@ -149,7 +150,7 @@ for (base_image, family), entry in package_upgrades.items():
         "type": "package_upgrade",
         "action": f"Upgrade {family} in {base_image}",
         "detail": entry["detail"],
-        "services": sorted(set(entry["services"])),
+        "services": sorted(entry["services"]),
         "fixes_count": entry["vulns"],
         "severity_breakdown": breakdown,
         "top_severity": top_severity(breakdown),
