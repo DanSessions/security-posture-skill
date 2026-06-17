@@ -161,6 +161,7 @@ SonarQube — <project> (<branch>)
 
   Quality Gate: PASSED / FAILED
   Security Hotspots: N
+
   Vulnerabilities: N Blocker · N Critical · N Major · N Minor · N Info
 ```
 
