@@ -26,7 +26,7 @@ Throughout the rest of this skill, every script call uses the literal prefix. Fo
 ~/.claude/skills/security-posture/scripts/check-sonar.sh
 ```
 
-Never write these as `"${HOME}/.claude/skills/..."`. The allowlist entry that covers all these calls is `Bash(~/.claude/skills/security-posture/scripts/*)`, which is already included in this skill's `.claude/settings.json`. That file also includes `Write(~/.cache/security-posture/sonar_quality_gate.json)` and `Write(~/.cache/security-posture/sonar_hotspots.json)` so that the MCP result saves in Steps 4a and 4b run without prompts.
+Never write these as `"${HOME}/.claude/skills/..."`.
 
 ---
 
@@ -144,7 +144,7 @@ Call the MCP tool directly:
 mcp__sonarqube__search_security_hotspots(projectKey: <PROJECT_KEY>, statuses: ["TO_REVIEW"])
 ```
 
-If Step 3 returned `pr:<number>`, add `pullRequest: <number>`. `ACKNOWLEDGED` is a resolution sub-status within `REVIEWED`, not a top-level status. After the MCP call completes, use the **Write tool** to save the full JSON result to `~/.cache/security-posture/sonar_hotspots.json` so `build-action-list.py` can read it.
+If Step 3 returned `pr:<number>`, add `pullRequest: <number>`. After the MCP call completes, use the **Write tool** to save the full JSON result to `~/.cache/security-posture/sonar_hotspots.json` so `build-action-list.py` can read it.
 
 ### 4c: SonarQube Vulnerability Issues
 
