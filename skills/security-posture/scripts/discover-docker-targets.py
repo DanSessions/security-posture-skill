@@ -3,9 +3,9 @@
 Discovers Docker Compose services that have a build section and a built image.
 
 Strategy:
-  1. docker compose config --format json  → service build config
-  2. docker compose config --services / --images  → service→image mapping (same output order)
-  3. docker image inspect  → verify each resolved image actually exists locally
+  1. docker compose config --format json  → service build config + project name
+  2. image name: cfg["image"] if set, else "{project_name}-{service}"
+  3. docker images --format {{.ID}} <image>  → verify each resolved image actually exists locally
 
 Exit codes:
   0  — targets written to ~/.cache/security-posture/docker_targets.json
@@ -34,6 +34,7 @@ if rc != 0:
     sys.exit(1)
 
 config = json.loads(config_json)
+project_name = config.get("name", "")
 services_config = config.get("services", {})
 
 build_services = {svc: cfg for svc, cfg in services_config.items() if cfg.get("build")}
@@ -41,19 +42,12 @@ if not build_services:
     print("No services with a build section found — skipping container scan", file=sys.stderr)
     sys.exit(1)
 
-# Step 2: build a service→image map using --services and --images (same output order)
-services_out, _ = run(["docker", "compose", "config", "--services"])
-images_out, _ = run(["docker", "compose", "config", "--images"])
-image_by_service = dict(zip(services_out.splitlines(), images_out.splitlines()))
-
-# Step 3: for each build service, verify its resolved image exists locally
+# Step 2 & 3: resolve image name and verify it exists locally
 targets = []
 for svc, cfg in build_services.items():
-    image_name = image_by_service.get(svc, "")
-    if not image_name:
-        continue
-    _, rc = run(["docker", "image", "inspect", "--format", "{{.Id}}", image_name])
-    if rc != 0:
+    image_name = cfg.get("image") or f"{project_name}-{svc}"
+    image_id, _ = run(["docker", "images", "--format", "{{.ID}}", image_name])
+    if not image_id:
         continue  # image not built yet
 
     build = cfg["build"]
