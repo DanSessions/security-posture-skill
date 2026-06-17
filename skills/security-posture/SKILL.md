@@ -6,6 +6,8 @@ Usage:
 - `/security-posture` — current project, default branch
 - `/security-posture --pr 42` — pull request
 
+All script calls use the literal `~/` prefix — do **not** use variables or `$HOME`. Shell variable expansion causes Claude Code to show a permission prompt even when an allowlist entry is present.
+
 ---
 
 ## Step 1: Check Prerequisites
@@ -62,8 +64,108 @@ Then restart your Claude Code session and re-run /security-posture.
 
 ---
 
-If both checks pass, tell the user:
+## Step 2: Resolve Project Key
+
+Read `sonar.projectKey` from `sonar-project.properties` in the current directory:
+
+```bash
+~/.claude/skills/security-posture/scripts/resolve-project-key.sh
+```
+
+If this fails, stop and tell the user:
 
 ```
-✅ SonarQube and Snyk are configured. Security report coming soon — this skill is still being built out.
+Could not find sonar.projectKey in sonar-project.properties.
+
+Run /sonar-integrate to configure SonarQube for this project, then re-run /security-posture.
 ```
+
+---
+
+## Step 3: Determine PR Context
+
+Parse any `--pr` argument passed to the skill:
+
+```bash
+~/.claude/skills/security-posture/scripts/resolve-branch.sh [--pr <number>]
+```
+
+Output is one of:
+- `default` — no PR specified; use SonarQube's default branch
+- `pr:<number>` — explicit PR requested
+
+When the output is `default`, omit `--pr` from all subsequent tool calls and label the summary as "(default branch)".
+
+---
+
+## Step 4: Gather SonarQube Data
+
+Run all three in parallel.
+
+### 4a: Security Quality Gate
+
+Call the MCP tool directly:
+
+```
+mcp__sonarqube__get_project_quality_gate_status(projectKey: $PROJECT_KEY)
+```
+
+If Step 3 returned `pr:<number>`, add `pullRequest: <number>`. If `default`, omit it entirely.
+
+Save the full JSON result to `~/.cache/security-posture/sonar_quality_gate.json` using the Write tool.
+
+### 4b: Security Hotspots
+
+Call the MCP tool directly:
+
+```
+mcp__sonarqube__search_security_hotspots(projectKey: $PROJECT_KEY, statuses: ["TO_REVIEW", "REVIEWED"])
+```
+
+If Step 3 returned `pr:<number>`, add `pullRequest: <number>`. If `default`, omit it entirely.
+
+Save the full JSON result to `~/.cache/security-posture/sonar_hotspots.json` using the Write tool.
+
+### 4c: Vulnerability Issues
+
+Gather the raw issues only — filtering runs in Step 5:
+
+```bash
+~/.claude/skills/security-posture/scripts/gather-sonar-issues.sh -p "<PROJECT_KEY>"
+```
+
+Replace `<PROJECT_KEY>` with the value resolved in Step 2. If Step 3 returned `pr:<number>`, append `--pr <number>`. If Step 3 returned `default`, pass no additional arguments.
+
+---
+
+## Step 5: Print Counts
+
+### 5a: Filter vulnerabilities
+
+```bash
+~/.claude/skills/security-posture/scripts/filter-sonar-vulnerabilities.py
+```
+
+Then read the result file using the Read tool:
+
+```
+~/.cache/security-posture/sonar_vulnerability_summary.txt
+```
+
+Use the contents of that file verbatim for the `Vulnerabilities:` line in the summary below.
+
+### 5b: Print summary
+
+```
+SonarQube — <project> (<branch>)
+
+  Quality Gate: PASSED / FAILED
+  Security Hotspots: N
+  Vulnerabilities: N Blocker · N Critical · N Major · N Minor · N Info
+```
+
+For the Quality Gate, read `~/.cache/security-posture/sonar_quality_gate.json` and report the overall status plus any failing security conditions.
+
+For Security Hotspots, read `~/.cache/security-posture/sonar_hotspots.json` and count entries where `status` is `TO_REVIEW`.
+
+For vulnerabilities, use the exact contents of `~/.cache/security-posture/sonar_vulnerability_summary.txt` read in Step 5a — do not recount from the JSON file.
