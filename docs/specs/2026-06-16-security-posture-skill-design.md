@@ -18,14 +18,13 @@ It aggregates findings from SonarQube (security hotspots, vulnerability issues, 
 ## Usage
 
 ```
-/security-posture                    # current project, default branch
-/security-posture --branch main      # specific branch
-/security-posture --pr 42            # pull request
+/security-posture          # current project, default branch
+/security-posture --pr 42  # pull request
 ```
 
 Project key is always resolved automatically from `sonar-project.properties` (using `sonar.projectKey`). It is never a required argument.
 
-**Branch limitation:** The SonarQube quality gate MCP tool only accepts a `pullRequest` parameter, not a `branch` parameter. When `--branch` is specified, the quality gate reflects the default branch. To get a branch-scoped gate result, open a draft PR — SonarQube will analyse it and the gate will scope to the PR.
+Branch scanning is not supported. SonarQube only analyses the default branch and pull requests — individual feature branches do not get their own analysis. To get a PR-scoped result, use `--pr <number>`.
 
 ---
 
@@ -141,11 +140,9 @@ Each hotspot item explains what the reviewer should look for and what the safe p
 
 Source: `gather-sonar-issues.sh` + `filter-sonar-vulnerabilities.py`
 
-Confirmed `VULNERABILITY` type issues only. BLOCKER and CRITICAL SonarQube severities map to `critical`; MAJOR maps to `high`; MINOR to `medium`; INFO to `low`.
+Confirmed `VULNERABILITY` type issues only. Severities are reported using native SonarQube values: Blocker, Critical, Major, Minor, Info.
 
 Critical and High items appear in the action list. Each offers to invoke `sonar-fix-issue` for guided remediation.
-
-If the branch has no SonarQube analysis, the script falls back to the default branch automatically and notes the fallback in the report.
 
 ### Snyk OSS CVEs
 
@@ -188,7 +185,7 @@ When the user replies with a number or "go", for each item the skill:
 
 | Situation | Behaviour |
 |---|---|
-| No SonarQube analysis found for branch | Falls back to default branch, notes this in the report |
+| No SonarQube analysis found | Reports section unavailable, suggests running `/sonar-integrate` |
 | SonarQube API error (auth or CLI incompatibility) | Marks SonarQube vulnerability section unavailable, suggests running `/sonar-integrate` |
 | Snyk scan fails (missing `package.json`, network error) | Reports the failure for that section, continues with the rest of the report |
 | `docker compose` not available | Skips container section, notes it in the report |
@@ -200,8 +197,8 @@ When the user replies with a number or "go", for each item the skill:
 ## Implementation Notes
 
 - The skill lives in its own repository, not embedded in any single application. It is a standalone Claude Code skill designed to be used across projects.
-- Stale `/tmp` files from previous sessions are cleaned up at the start of each run (`cleanup-tmp.sh`) to prevent contaminating the report.
-- MCP results (quality gate, hotspots) are saved to `/tmp` by Claude using the Write tool so that `build-action-list.py` can read them.
+- Stale cache files from previous sessions are cleaned up at the start of each run (`cleanup-cache.sh`) to prevent contaminating the report.
+- MCP results (quality gate, hotspots) are saved to `~/.cache/security-posture/` by Claude using the Write tool so that `build-action-list.py` can read them.
 - The skill reads current analysis results — it does not trigger a new SonarQube or Snyk scan. Run `/sonar-analyze` for a fresh SonarQube analysis if needed.
 - The `sonar-fix-issue` skill is invoked during drill-down, not during the report phase.
 - Snyk SAST (`snyk code test`) is not currently supported. See [issue #1](https://github.com/DanSessions/security-posture-skill/issues/1).
