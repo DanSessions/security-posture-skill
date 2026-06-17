@@ -150,7 +150,7 @@ Replace `<PROJECT_KEY>` with the value resolved in Step 2. If Step 3 returned `p
 
 ## Step 5: Print Counts
 
-### 5a: Filter vulnerabilities
+### 5a: Filter SonarQube vulnerabilities
 
 ```bash
 ~/.claude/skills/security-posture/scripts/filter-sonar-vulnerabilities.py
