@@ -24,7 +24,11 @@ It aggregates findings from SonarQube (security hotspots, vulnerability issues, 
 
 Project key is always resolved automatically from `sonar-project.properties` (using `sonar.projectKey`). It is never a required argument.
 
-Branch scanning is not supported. SonarQube only analyses the default branch and pull requests — individual feature branches do not get their own analysis. To get a PR-scoped result, use `--pr <number>`.
+Branch scanning is not supported. The two supported modes are default branch and pull request (`--pr <number>`).
+
+**SonarQube:** The `sonar` CLI supports `--branch`, but the quality gate MCP tool (`mcp__sonarqube__get_project_quality_gate_status`) does not accept a branch parameter. A branch-scoped run would therefore always report the default branch quality gate, making the result structurally incomplete.
+
+**Snyk:** `snyk test` and `snyk container test` have no branch concept — they scan whatever is in the local working directory. The `--target-reference` flag exists but is a metadata label for grouping and policy inheritance in the Snyk UI; it does not change what gets scanned.
 
 ---
 
