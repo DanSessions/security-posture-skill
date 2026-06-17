@@ -203,15 +203,36 @@ Then read the result file using the Read tool:
 
 Use the contents of that file verbatim for the `Vulnerabilities:` line in the summary below.
 
-### 5b: Print summary
+### 5b: Count Snyk findings
+
+```bash
+~/.claude/skills/security-posture/scripts/count-snyk-findings.py
+```
+
+Then read the result file using the Read tool:
 
 ```
-SonarQube — <project> (<branch>)
+~/.cache/security-posture/snyk_summary.txt
+```
+
+Use the contents of that file verbatim for the `Snyk OSS:` and `Snyk Container:` lines in the summary below.
+
+### 5c: Print summary
+
+```
+Security Posture — <project> (<branch>)
+
+SonarQube
 
   Quality Gate: PASSED / FAILED
   Security Hotspots: N
 
   Vulnerabilities: N Blocker · N Critical · N Major · N Minor · N Info
+
+Snyk
+
+  Snyk OSS: N Critical · N High · N Medium · N Low
+  Snyk Container: N Critical · N High · N Medium · N Low · N unique CVEs across <services>
 ```
 
 For the Quality Gate, read `~/.cache/security-posture/sonar_quality_gate.json` and report the overall status plus any failing security conditions. Translate `metricKey` values to display names using this mapping:
@@ -227,4 +248,6 @@ For any `metricKey` not in the table, display it as-is.
 
 For Security Hotspots, read `~/.cache/security-posture/sonar_hotspots.json` and count entries where `status` is `TO_REVIEW`.
 
-For vulnerabilities, use the exact contents of `~/.cache/security-posture/sonar_vulnerability_summary.txt` read in Step 5a — do not recount from the JSON file.
+For vulnerabilities, use the exact contents of `~/.cache/security-posture/sonar_vulnerability_summary.txt` — do not recount from the JSON file.
+
+For Snyk, use the exact contents of `~/.cache/security-posture/snyk_summary.txt` — do not recount from the JSON files.
