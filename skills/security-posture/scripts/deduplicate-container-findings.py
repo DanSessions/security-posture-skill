@@ -53,10 +53,9 @@ if not files:
     print(f"No container scan files found matching {PATTERN}", file=sys.stderr)
     sys.exit(1)
 
-prefix = os.path.join(CACHE_DIR, "snyk_container_")
 scans = []
 for path in files:
-    service = os.path.basename(path).replace("snyk_container_", "").replace(".json", "")
+    service = os.path.basename(path).removeprefix("snyk_container_").removesuffix(".json")
     with open(path) as f:
         data = json.load(f)
     scans.append({
