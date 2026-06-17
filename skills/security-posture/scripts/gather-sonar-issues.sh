@@ -27,7 +27,7 @@ if [[ -z "$PROJECT_KEY" ]]; then
 fi
 
 ARGS=(-p "$PROJECT_KEY" --statuses OPEN)
-[[ -n "$PR_ARG" ]] && ARGS+=(--pr "$PR_ARG")
+[[ -n "$PR_ARG" ]] && ARGS+=(--pull-request "$PR_ARG")
 
 sonar list issues "${ARGS[@]}" > "$CACHE_DIR/sonar_issues_raw.json" 2>&1 || true
 
