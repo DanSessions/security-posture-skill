@@ -24,9 +24,8 @@ Restart your Claude Code session, then run `/security-posture` from any project.
 ## Usage
 
 ```
-/security-posture                 # current project, default branch
-/security-posture --branch main   # specific branch
-/security-posture --pr 42         # pull request
+/security-posture          # current project, default branch
+/security-posture --pr 42  # pull request
 ```
 
 The project key is resolved automatically from `sonar-project.properties`. No configuration required.

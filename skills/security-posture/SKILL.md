@@ -4,7 +4,6 @@ You are running the `/security-posture` skill. Your job is to aggregate security
 
 Usage:
 - `/security-posture` — current project, default branch
-- `/security-posture --branch main` — specific branch
 - `/security-posture --pr 42` — pull request
 
 ---
