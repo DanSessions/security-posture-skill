@@ -44,7 +44,13 @@ Run the SonarQube check:
 ~/.claude/skills/security-posture/scripts/check-sonar.sh
 ```
 
-Also verify that the MCP tool `mcp__sonarqube__get_project_quality_gate_status` is available in your session. If either check fails, stop and tell the user:
+Use ToolSearch to load the SonarQube MCP tool schemas — this also confirms the tools are available in your session:
+
+```
+ToolSearch(query: "select:mcp__sonarqube__get_project_quality_gate_status,mcp__sonarqube__search_security_hotspots")
+```
+
+If ToolSearch returns no matching tools, or the script check fails, stop and tell the user:
 
 ```
 SonarQube is not configured for this session.
@@ -164,7 +170,7 @@ Non-zero exit from the gather script is expected when vulnerabilities exist — 
 
 Check the exit code:
 - Exit 1 → docker compose not available. Skip the container section, note it in the report.
-- Exit 2 → compose available but no images built. Stop and tell the user: `"Run docker compose build, then re-run /security-posture."` Do not continue with the container section.
+- Exit 2 → compose available but no images built. Skip the container section. Note in the report: `"Snyk Container: skipped — no images built. Run docker compose build and re-run /security-posture to include container findings."` Continue with step 4f using only the OSS data.
 - Exit 0 → proceed.
 
 **Step 2 — Scan all targets in parallel:**
