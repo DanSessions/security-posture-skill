@@ -110,7 +110,7 @@ When the output is `default`, omit `--pr` from all subsequent tool calls and lab
 
 ## Step 4: Gather Data
 
-Run all three in parallel.
+Start 4a, 4b, 4c, and 4d all at once in a single parallel round — do not wait for any of them before starting the others. Steps 4e and 4f follow after 4d completes (each depends on the previous).
 
 ### 4a: Security Quality Gate
 
