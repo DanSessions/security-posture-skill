@@ -148,15 +148,18 @@ If Step 3 returned `pr:<number>`, add `pullRequest: <number>`. After the MCP cal
 
 ### 4c: SonarQube Vulnerability Issues
 
-Gather raw issues — filtering runs in Step 5a (the SonarQube CLI has no `--types` flag):
+Gather raw issues, then filter to vulnerabilities only (the SonarQube CLI has no --types flag):
 
 ```bash
 ~/.claude/skills/security-posture/scripts/gather-sonar-issues.sh -p "<PROJECT_KEY>"
+~/.claude/skills/security-posture/scripts/filter-sonar-vulnerabilities.py
 ```
 
 Replace `<PROJECT_KEY>` with the value resolved in Step 2. If Step 3 returned `pr:<number>`, append `--pr <number>` to the gather command. If Step 3 returned `default`, pass no additional arguments.
 
 ### 4d: Snyk OSS Dependencies
+
+Gather raw issues and deduplicate the results:
 
 ```bash
 ~/.claude/skills/security-posture/scripts/gather-snyk-oss.sh
@@ -199,13 +202,7 @@ Reads `snyk_oss.json` and all `snyk_container_*.json` files. Writes `snyk_recomm
 
 ## Step 5: Print Counts
 
-### 5a: Filter SonarQube vulnerabilities
-
-```bash
-~/.claude/skills/security-posture/scripts/filter-sonar-vulnerabilities.py
-```
-
-Then read the result file using the Read tool:
+### 5a: Read SonarQube vulnerabilities summary
 
 ```
 ~/.cache/security-posture/sonar_vulnerability_summary.txt
