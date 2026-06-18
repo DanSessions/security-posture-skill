@@ -206,61 +206,22 @@ Reads `snyk_oss.json` and all `snyk_container_*.json` files. Writes `snyk_recomm
 
 ---
 
-## Step 5: Print Counts
+## Step 5: Produce the Report
 
-### 5a: Read SonarQube vulnerabilities summary
+### Build the action list
 
-```
-~/.cache/security-posture/sonar_vulnerability_summary.txt
-```
-
-Use the contents of that file verbatim for the `Vulnerabilities:` line in the summary below.
-
-### 5b: Count Snyk findings
+Run after all data-gathering steps are complete:
 
 ```bash
-~/.claude/skills/security-posture/scripts/count-snyk-findings.py
+~/.claude/skills/security-posture/scripts/build-action-list.py
 ```
 
-Then read the result file using the Read tool:
+The script writes two files:
+- `~/.cache/security-posture/action_list.json` — structured data (used by drill-down in Step 6)
+- `~/.cache/security-posture/security_posture_report.md` — the fully pre-rendered markdown report
 
-```
-~/.cache/security-posture/snyk_summary.txt
-```
+### Output the report
 
-Use the contents of that file verbatim for the `Snyk OSS:` and `Snyk Container:` lines in the summary below.
+Read `~/.cache/security-posture/security_posture_report.md` and output its contents verbatim. Do not reformat, reorder, renumber, or paraphrase — the script has already produced the correct markdown. Output the file contents exactly as-is.
 
-### 5c: Print summary
-
-```
-Security Posture — <project> (<branch>)
-
-SonarQube
-
-  Quality Gate: PASSED / FAILED
-  Security Hotspots: N
-
-  Vulnerabilities: N Blocker · N Critical · N Major · N Minor · N Info
-
-Snyk
-
-  Snyk OSS: N Critical · N High · N Medium · N Low
-  Snyk Container: N Critical · N High · N Medium · N Low · N unique CVEs across <services>
-```
-
-For the Quality Gate, read `~/.cache/security-posture/sonar_quality_gate.json` and report the overall status plus any failing security conditions. Translate `metricKey` values to display names using this mapping:
-
-| metricKey | Display name |
-|---|---|
-| `new_security_rating` | New Security Rating |
-| `security_rating` | Security Rating |
-| `new_security_hotspots_reviewed` | New Security Hotspots Reviewed |
-| `security_hotspots_reviewed` | Security Hotspots Reviewed |
-
-For any `metricKey` not in the table, display it as-is.
-
-For Security Hotspots, read `~/.cache/security-posture/sonar_hotspots.json` and count entries where `status` is `TO_REVIEW`.
-
-For vulnerabilities, use the exact contents of `~/.cache/security-posture/sonar_vulnerability_summary.txt` — do not recount from the JSON file.
-
-For Snyk, use the exact contents of `~/.cache/security-posture/snyk_summary.txt` — do not recount from the JSON files.
+---
