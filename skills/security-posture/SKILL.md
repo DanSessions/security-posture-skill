@@ -6,13 +6,33 @@ Usage:
 - `/security-posture` — current project, default branch
 - `/security-posture --pr 42` — pull request
 
-All script calls use the literal `~/` prefix — do **not** use variables or `$HOME`. Shell variable expansion causes Claude Code to show a permission prompt even when an allowlist entry is present.
+---
+
+## Script Setup
+
+All steps below delegate to scripts in `~/.claude/skills/security-posture/scripts/`. Use that literal tilde path for every script call — do **not** assign a `$SCRIPTS_DIR` variable and do **not** use `$HOME` in the command. Shell variable expansion (e.g. `"$SCRIPTS_DIR/check-sonar.sh"`) causes Claude Code to show a permission prompt labelled "Contains expansion" even when an allowlist entry is present; the literal `~/` prefix avoids this.
+
+Verify the scripts directory exists before proceeding:
+
+```bash
+ls ~/.claude/skills/security-posture/scripts/
+```
+
+If the directory is missing, tell the user: "The security-posture skill scripts are not installed at `~/.claude/skills/security-posture/scripts/`. Re-install the skill to continue."
+
+Throughout the rest of this skill, every script call uses the literal prefix. For example:
+
+```bash
+~/.claude/skills/security-posture/scripts/check-sonar.sh
+```
+
+Never write these as `"${HOME}/.claude/skills/..."`.
 
 ---
 
-## Step 0: Clean Up Cache
+## Step 0: Clean Up Stale Cache Files
 
-Remove stale files from previous runs before gathering new data:
+Remove any cache files left over from previous sessions before gathering new data. This prevents stale results from contaminating the report:
 
 ```bash
 ~/.claude/skills/security-posture/scripts/cleanup-cache.sh
@@ -24,21 +44,9 @@ Remove stale files from previous runs before gathering new data:
 
 Both tools must be available before proceeding. If either check fails, stop immediately — do not produce a partial report.
 
-### 1a: SonarQube
+**Tip:** On the first run in a new project, Claude Code will prompt for permission on several shell commands. Running `/fewer-permission-prompts` beforehand (then restarting the session) eliminates most of those prompts.
 
-Verify the scripts directory exists:
-
-```bash
-ls ~/.claude/skills/security-posture/scripts/
-```
-
-If the directory is missing, tell the user:
-
-```
-The security-posture skill scripts are not installed at ~/.claude/skills/security-posture/scripts/. Re-install the skill to continue.
-```
-
-Run the SonarQube check:
+### 1a: SonarQube CLI
 
 ```bash
 ~/.claude/skills/security-posture/scripts/check-sonar.sh
@@ -60,7 +68,7 @@ To set up:
   Then restart your Claude Code session and re-run /security-posture.
 ```
 
-### 1b: Snyk
+### 1b: Snyk CLI
 
 ```bash
 ~/.claude/skills/security-posture/scripts/check-snyk.sh
@@ -88,7 +96,7 @@ Read `sonar.projectKey` from `sonar-project.properties` in the current directory
 ~/.claude/skills/security-posture/scripts/resolve-project-key.sh
 ```
 
-If this fails, stop and tell the user:
+The script prints the project key to stdout. Use that value wherever `<PROJECT_KEY>` appears in subsequent steps. If this fails, stop and tell the user:
 
 ```
 Could not find sonar.projectKey in sonar-project.properties.
@@ -116,41 +124,37 @@ When the output is `default`, omit `--pr` from all subsequent tool calls and lab
 
 ## Step 4: Gather Data
 
-Start 4a, 4b, 4c, and 4d all at once in a single parallel round — do not wait for any of them before starting the others. Steps 4e and 4f follow after 4d completes (each depends on the previous).
+Steps 4a–4d can all run in parallel. Within 4e, the three scripts must run in sequence. Step 4f runs after both 4d and 4e complete.
 
 ### 4a: Security Quality Gate
 
-Call the MCP tool directly:
+Call the MCP tool directly — this cannot be scripted:
 
 ```
-mcp__sonarqube__get_project_quality_gate_status(projectKey: $PROJECT_KEY)
+mcp__sonarqube__get_project_quality_gate_status(projectKey: <PROJECT_KEY>)
 ```
 
-If Step 3 returned `pr:<number>`, add `pullRequest: <number>`. If `default`, omit it entirely.
-
-Save the full JSON result to `~/.cache/security-posture/sonar_quality_gate.json` using the Write tool.
+If Step 3 returned `pr:<number>`, add `pullRequest: <number>`. After the MCP call completes, use the **Write tool** to save the full JSON result to `~/.cache/security-posture/sonar_quality_gate.json` so `build-action-list.py` can read it.
 
 ### 4b: Security Hotspots
 
 Call the MCP tool directly:
 
 ```
-mcp__sonarqube__search_security_hotspots(projectKey: $PROJECT_KEY, statuses: ["TO_REVIEW", "REVIEWED"])
+mcp__sonarqube__search_security_hotspots(projectKey: <PROJECT_KEY>, statuses: ["TO_REVIEW"])
 ```
 
-If Step 3 returned `pr:<number>`, add `pullRequest: <number>`. If `default`, omit it entirely.
+If Step 3 returned `pr:<number>`, add `pullRequest: <number>`. After the MCP call completes, use the **Write tool** to save the full JSON result to `~/.cache/security-posture/sonar_hotspots.json` so `build-action-list.py` can read it.
 
-Save the full JSON result to `~/.cache/security-posture/sonar_hotspots.json` using the Write tool.
+### 4c: SonarQube Vulnerability Issues
 
-### 4c: Vulnerability Issues
-
-Gather the raw issues only — filtering runs in Step 5:
+Gather raw issues — filtering runs in Step 5a (the SonarQube CLI has no `--types` flag):
 
 ```bash
 ~/.claude/skills/security-posture/scripts/gather-sonar-issues.sh -p "<PROJECT_KEY>"
 ```
 
-Replace `<PROJECT_KEY>` with the value resolved in Step 2. If Step 3 returned `pr:<number>`, append `--pr <number>`. If Step 3 returned `default`, pass no additional arguments.
+Replace `<PROJECT_KEY>` with the value resolved in Step 2. If Step 3 returned `pr:<number>`, append `--pr <number>` to the gather command. If Step 3 returned `default`, pass no additional arguments.
 
 ### 4d: Snyk OSS Dependencies
 
