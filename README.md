@@ -30,6 +30,13 @@ Restart your Claude Code session, then run `/security-posture` from any project.
 
 The project key is resolved automatically from `sonar-project.properties`. No configuration required.
 
+## Testing
+
+Bypass data gethering from Snyk or SonarQube and just generate the report using the cached files.
+```
+/security-posture --test  
+```
+
 ## Example Output
 
 ```

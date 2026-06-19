@@ -7,6 +7,12 @@ Usage:
 - `/security-posture --pr 42` — pull request
 
 ---
+## Testing
+
+- `/security-posture --test`
+
+If `--test` is detected, skip the script setup and Steps 0–4 and jump straight to Step 5 (build-action-list.py reads whatever's already in ~/.cache/security-posture/). Don't gather any new data.
+
 
 ## Script Setup
 
