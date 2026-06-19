@@ -46,6 +46,13 @@ METRIC_DISPLAY_NAMES = {
     "security_hotspots_reviewed": "Security Hotspots Reviewed",
 }
 
+METRIC_SHORT_NAMES = {
+    "new_security_rating": "Security Rating",
+    "security_rating": "Security Rating",
+    "new_security_hotspots_reviewed": "Hotspots Reviewed",
+    "security_hotspots_reviewed": "Hotspots Reviewed",
+}
+
 RATING_LETTERS = {"1": "A", "2": "B", "3": "C", "4": "D", "5": "E"}
 
 
@@ -88,7 +95,7 @@ notes = []
 # ── Quality gate (computed first so hotspot promotion can reference it) ────────
 
 gate_status = None
-gate_summary = None
+gate_conditions = []
 gate_fails_on_hotspots = False
 
 gate_data = load(os.path.join(CACHE_DIR, "sonar_quality_gate.json"), {})
@@ -98,20 +105,24 @@ project_status = raw_ps if raw_ps is not None else (gate_data if "status" in gat
 
 if project_status:
     gate_status = "PASSED" if project_status.get("status") == "OK" else "FAILED"
-    failing = []
     for cond in project_status.get("conditions", []):
         if "security" not in cond.get("metricKey", ""):
             continue
         if cond.get("status") == "ERROR":
             metric_key = cond["metricKey"]
-            metric = METRIC_DISPLAY_NAMES.get(metric_key, metric_key.replace("_", " ").title())
-            actual = RATING_LETTERS.get(str(cond.get("actualValue", "")), str(cond.get("actualValue", "?")))
-            threshold = RATING_LETTERS.get(str(cond.get("errorThreshold", "")), str(cond.get("errorThreshold", "?")))
-            failing.append(f"{metric}: {actual} (need {threshold})")
+            short_name = METRIC_SHORT_NAMES.get(metric_key, metric_key.replace("_", " ").title())
+            raw_actual = cond.get("actualValue", "?")
+            raw_threshold = cond.get("errorThreshold", "?")
+            is_pct = "hotspot" in metric_key.lower() and "reviewed" in metric_key.lower()
+            if is_pct:
+                actual = f"{float(raw_actual):.0f}%" if raw_actual != "?" else "?"
+                threshold = f"{float(raw_threshold):.0f}%" if raw_threshold != "?" else "?"
+            else:
+                actual = RATING_LETTERS.get(str(raw_actual), str(raw_actual))
+                threshold = RATING_LETTERS.get(str(raw_threshold), str(raw_threshold))
+            gate_conditions.append({"metric": short_name, "actual": actual, "threshold": threshold})
             if "hotspot" in metric_key.lower():
                 gate_fails_on_hotspots = True
-    if failing:
-        gate_summary = " · ".join(failing)
 
 
 # ── Snyk recommendations ──────────────────────────────────────────────────────
@@ -184,7 +195,10 @@ for message, findings in _vuln_by_message.items():
 
 
 # ── SonarQube hotspots ────────────────────────────────────────────────────────
+# Hotspots are kept in a separate list — they are not code fixes and get their
+# own lettered section in the report.
 
+hotspot_items = []
 hotspots_raw = load(os.path.join(CACHE_DIR, "sonar_hotspots.json"), {})
 hotspots = hotspots_raw if isinstance(hotspots_raw, list) else hotspots_raw.get("hotspots", [])
 
@@ -198,7 +212,7 @@ for h in hotspots:
         suppressed[sev] += 1
         continue
     component = h.get("component", "")
-    item = {
+    hotspot_items.append({
         "severity": sev,
         "source": "sonar_hotspot",
         "type": "review",
@@ -206,10 +220,11 @@ for h in hotspots:
         "file": component.split(":", 1)[-1] if ":" in component else component,
         "line": h.get("line"),
         "rule": h.get("ruleKey"),
-    }
-    if sev in ("medium", "low") and gate_fails_on_hotspots:
-        item["gate_blocking"] = True
-    items.append(item)
+        "gate_blocking": gate_fails_on_hotspots,
+    })
+
+for i, item in enumerate(hotspot_items):
+    item["letter"] = chr(ord("a") + i)
 
 
 # ── Sort ──────────────────────────────────────────────────────────────────────
@@ -276,10 +291,11 @@ for path in glob.glob(os.path.join(CACHE_DIR, "snyk_container_deduped.json")):
 
 critical_count = sum(1 for i in items if i.get("severity") == "critical")
 high_count = sum(1 for i in items if i.get("severity") == "high")
+hotspot_count = len(hotspot_items)
 
 if critical_count > 0 or high_count > 0 or gate_status == "FAILED":
     status_emoji = "🔴"
-elif suppressed.get("medium", 0) > 0:
+elif hotspot_count > 0 or suppressed.get("medium", 0) > 0:
     status_emoji = "🟡"
 else:
     status_emoji = "🟢"
@@ -293,9 +309,11 @@ output = {
     "status_emoji": status_emoji,
     "critical_count": critical_count,
     "high_count": high_count,
+    "hotspot_count": hotspot_count,
     "quality_gate": gate_status,
-    "quality_gate_summary": gate_summary,
+    "gate_conditions": gate_conditions,
     "items": items,
+    "hotspot_items": hotspot_items,
     "suppressed": dict(suppressed),
     "notes": notes,
 }
@@ -346,12 +364,22 @@ def _explain(item):
         ).strip()
 
     if t == "base_image_upgrade":
-        base_img = item.get("action", "").replace("Upgrade base image ", "")
         services = item.get("services", [])
-        svc_str = f"used by {', '.join(services)}" if services else ""
-        section_labels = {"major": "Major upgrade", "minor": "Minor/patch upgrade", "alternative": "Alternative image"}
-        option_lines = []
-        for opt in item.get("upgrade_options", []):
+        also = item.get("also_resolves", [])
+        also_families = [r["family"] for r in also if r.get("family")]
+
+        if services:
+            svc_list = ", ".join(services)
+            svc_noun = "service" if len(services) == 1 else "services"
+            lead = f"Affects: {svc_list} {svc_noun}. Rebuild-only — no application code changes."
+        else:
+            lead = "Rebuild-only — no application code changes."
+
+        # Sort options by remaining vulns ascending; fewest remaining = recommended
+        opts = sorted(item.get("upgrade_options", []), key=lambda o: o.get("remaining_count", 0))
+        option_letters = "ABCDEFGHIJ"
+        option_blocks = []
+        for i, opt in enumerate(opts):
             fixes = opt.get("fixes_breakdown", {})
             c = fixes.get("critical", 0)
             h = fixes.get("high", 0)
@@ -362,44 +390,21 @@ def _explain(item):
                 f"{m} Medium" if m else "",
             ]))
             remaining = opt.get("remaining_count", 0)
-            label = section_labels.get(opt["section"], opt["section"])
-            cmd = f"docker pull {opt['image']} && docker compose build"
-            option_lines.append(f"→ **{label}:** `{cmd}` — fixes {counts} ({remaining} vulns remain)")
-        options_str = "\n".join(option_lines)
-
-        also = item.get("also_resolves", [])
-        also_str = ""
-        if also:
-            has_alternative = any(o["section"] == "alternative" for o in item.get("upgrade_options", []))
-            def _family_with_counts(r):
-                fixes = r.get("fixes_breakdown", {})
-                c = fixes.get("critical", 0)
-                h = fixes.get("high", 0)
-                counts = ", ".join(filter(None, [
-                    f"{c} Critical" if c else "",
-                    f"{h} High" if h else "",
-                ]))
-                return f"{r['family']} ({counts})" if counts else r["family"]
-
-            parts = [_family_with_counts(r) for r in also if r.get("family")]
-            if len(parts) == 1:
-                families_str = parts[0]
-            elif len(parts) == 2:
-                families_str = f"{parts[0]} and {parts[1]}"
+            is_alt = opt["section"] == "alternative"
+            verb = "switch to" if is_alt else "upgrade to"
+            rec_str = " (recommended)" if i == 0 else ""
+            header = f"Option {option_letters[i]}{rec_str}: {verb} {opt['image']}"
+            cmd = f"→ `docker pull {opt['image']} && docker compose build`"
+            fixes_str = f"Fixes {counts} ({remaining} vulns remain)."
+            if also_families:
+                families_str = " and ".join(also_families) if len(also_families) <= 2 else ", ".join(also_families[:-1]) + f" and {also_families[-1]}"
+                os_note = f"Eliminates {families_str} OS package CVEs." if is_alt else "May only partially address OS package CVEs."
+                detail = f"{fixes_str} {os_note}"
             else:
-                families_str = ", ".join(parts[:-1]) + f" and {parts[-1]}"
-            sentence1 = f"Fixing this also resolves {families_str} OS package CVEs — no separate action needed."
-            if has_alternative:
-                sentence2 = "Note: the alternative image eliminates these OS packages entirely; the major upgrade may only partially address them."
-            else:
-                sentence2 = "Note: coverage varies — re-run /security-posture after rebuilding to confirm what remains."
-            also_str = f"\n\n{sentence1}\n{sentence2}"
+                detail = fixes_str
+            option_blocks.append(f"{header}\n{cmd}\n{detail}")
 
-        return (
-            f"Base image {base_img} ({svc_str}) has fixable CVEs. "
-            f"This is a rebuild-only change — no application code modifications required. "
-            f"Choose one upgrade path:\n\n{options_str}{also_str}"
-        )
+        return f"{lead}\n\n" + "\n\n".join(option_blocks)
 
     if t == "oss_upgrade":
         detail = item.get("detail", "")
@@ -424,13 +429,16 @@ def _explain(item):
     if t == "code_fix_group":
         findings = item.get("findings", [])
         count = len(findings)
+        rule = findings[0].get("rule", "") if findings else ""
+        rule_str = f" ({rule})" if rule else ""
         finding_lines = []
         for f in findings:
             loc = f"{f['file']}:{f['line']}" if f.get("line") else f.get("file", "")
-            finding_lines.append(f"- {loc}")
+            finding_lines.append(f"- `{loc}`")
         locations = "\n".join(finding_lines)
         return (
-            f"{count} {'finding' if count == 1 else 'findings'}:\n\n"
+            f"{item.get('action', '')}\n\n"
+            f"{count} {'location' if count == 1 else 'locations'}{rule_str}:\n\n"
             f"{locations}\n\n"
             f"Reply \"{item['n']}\" to work through these with sonar-fix-issue."
         )
@@ -441,11 +449,11 @@ def _explain(item):
         rule = item.get("rule", "")
         msg = item.get("action", "")
         loc = f"{file_}:{line}" if line else file_
-        rule_str = f" (rule: {rule})" if rule else ""
+        rule_str = f" ({rule})" if rule else ""
         return (
-            f"SonarQube identified a vulnerability at {loc}{rule_str}. "
-            f"{msg} "
-            f"Reply \"{item['n']}\" to let me walk through the fix with sonar-fix-issue."
+            f"{msg}\n\n"
+            f"`{loc}`{rule_str}\n\n"
+            f"Reply \"{item['n']}\" to fix with sonar-fix-issue."
         ).strip()
 
     if t == "review":
@@ -482,7 +490,7 @@ def _shell_command(item):
     if t == "base_image_upgrade":
         return ""  # options are embedded in _explain; suppress the → line
 
-    if t == "code_fix_group":
+    if t in ("code_fix", "code_fix_group"):
         return ""  # drill-in instruction is embedded in _explain; suppress the → line
 
     if t in ("oss_upgrade", "package_upgrade", "dependency"):
@@ -503,17 +511,31 @@ def render_report(data):
     crit = data.get("critical_count", 0)
     high = data.get("high_count", 0)
     gate = data.get("quality_gate")
-    gate_summary = data.get("quality_gate_summary")
+    gate_conds = data.get("gate_conditions", [])
     sup = data.get("suppressed", {})
     report_notes = data.get("notes", [])
     report_items = data.get("items", [])
+    report_hotspots = data.get("hotspot_items", [])
+    hs_count = len(report_hotspots)
 
     lines = []
     lines.append(f"## Security Posture — {ctx}")
     lines.append("")
 
-    if crit or high or gate == "FAILED":
-        lines.append(f"{emoji} Action Required — {crit} Critical · {high} High · Quality Gate {gate or 'unknown'}")
+    # Build header counts — Quality Gate status is shown in its own block below
+    parts = []
+    if crit:
+        parts.append(f"{crit} Critical")
+    if high:
+        parts.append(f"{high} High")
+    if hs_count:
+        hs_label = f"{hs_count} security hotspot{'s' if hs_count != 1 else ''} unreviewed"
+        parts.append(hs_label)
+
+    if parts:
+        lines.append(f"{emoji} Action Required — {' · '.join(parts)}")
+    elif gate == "FAILED":
+        lines.append(f"{emoji} Action Required — Quality Gate FAILED")
     else:
         lines.append(f"{emoji} No Critical or High findings")
     lines.append("")
@@ -546,19 +568,39 @@ def render_report(data):
         lines.append("### No Critical or High findings — the project is clean.")
         lines.append("")
 
-    lines.append("---")
+    if report_hotspots:
+        lines.append("### Hotspots Requiring Review")
+        lines.append("")
+        lines.append(
+            "These require human review, not code changes — confirm whether each is "
+            "exploitable or a false positive, then mark it Reviewed in SonarQube."
+        )
+        lines.append("")
+        for item in report_hotspots:
+            file_ = item.get("file", "")
+            line = item.get("line")
+            rule = item.get("rule", "")
+            msg = item.get("action", "")
+            loc = f"{file_}:{line}" if line else file_
+            rule_str = f" ({rule})" if rule else ""
+            label = "[Blocking gate]" if item.get("gate_blocking") else f"[{item.get('severity', 'high').upper()}]"
+            lines.append(f"**{label}** `{loc}`{rule_str} — {msg}")
+        lines.append("")
 
-    if gate_summary and gate == "FAILED":
-        lines.append(f"Quality Gate: ❌ {gate_summary}")
+    if gate == "FAILED":
+        lines.append("### Quality Gate: FAILED")
+        if gate_conds:
+            max_name = max(len(c["metric"]) for c in gate_conds)
+            for c in gate_conds:
+                lines.append(f"  {c['metric'].ljust(max_name)}  {c['actual']}  (need {c['threshold']})")
         lines.append("")
 
     med = sup.get("medium", 0)
     low = sup.get("low", 0)
     if med or low:
         lines.append(
-            f"{med} Medium and {low} Low severity findings are not listed above — "
-            f"they are real but lower priority. Resolve the items above first, "
-            f"then re-run /security-posture to reassess."
+            f"{med} Medium and {low} Low severity findings are not shown — "
+            f"address the items above first, then re-run /security-posture to reassess."
         )
         lines.append("")
 
@@ -568,7 +610,10 @@ def render_report(data):
         lines.append("")
 
     lines.append("---")
-    lines.append("Reply with a number to drill into any item, or \"go\" to work through them in order.")
+    if report_hotspots:
+        lines.append('Reply with a number to drill into any item, a letter (e.g. "a") to drill into any hotspot, or "go" to work through them in order.')
+    else:
+        lines.append('Reply with a number to drill into any item, or "go" to work through them in order.')
 
     return "\n".join(lines)
 
@@ -578,5 +623,5 @@ with open(os.path.join(CACHE_DIR, "security_posture_report.md"), "w") as f:
     f.write(report_md)
 
 total = critical_count + high_count
-print(f"Action list: {total} item(s) ({critical_count} Critical, {high_count} High) → {os.path.join(CACHE_DIR, 'action_list.json')}")
+print(f"Action list: {total} item(s) ({critical_count} Critical, {high_count} High) + {hotspot_count} hotspot(s) → {os.path.join(CACHE_DIR, 'action_list.json')}")
 print(f"Report rendered → {os.path.join(CACHE_DIR, 'security_posture_report.md')}")

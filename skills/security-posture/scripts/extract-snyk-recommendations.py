@@ -241,6 +241,7 @@ for base_img, entry in base_image_upgrades.items():
     recommendations.append({
         "type": "base_image_upgrade",
         "action": f"Upgrade base image {base_img}",
+        "base_image": base_img,
         "detail": "",
         "services": sorted(entry["services"]),
         "fixes_count": best["fixes_count"],
@@ -258,6 +259,8 @@ for (base_image, family), entry in package_upgrades.items():
     recommendations.append({
         "type": "package_upgrade",
         "action": f"Upgrade {family} in {base_image}",
+        "base_image": base_image,
+        "family": family,
         "detail": entry["detail"],
         "services": sorted(entry["services"]),
         "fixes_count": entry["vulns"],
