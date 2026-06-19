@@ -137,26 +137,50 @@ for rec in load(os.path.join(CACHE_DIR, "snyk_recommendations.json"), []):
         "resolves": rec.get("resolves", []),
         "package_manager": rec.get("package_manager"),
         "upgrade_options": rec.get("upgrade_options", []),
+        "base_image": rec.get("base_image"),
+        "family": rec.get("family"),
     })
 
 
 # ── SonarQube vulnerabilities ─────────────────────────────────────────────────
+# Group findings that share the same message text into a single action item.
+# Findings with a unique message remain as individual items.
 
+_vuln_by_message = defaultdict(list)
 for v in load(os.path.join(CACHE_DIR, "sonar_vulnerabilities.json"), []):
     sev = SONAR_SEVERITY_MAP.get(v.get("severity", "MAJOR"), "medium")
     if sev in ("medium", "low"):
         suppressed[sev] += 1
         continue
     component = v.get("component", "")
-    items.append({
+    _vuln_by_message[v.get("message", "SonarQube vulnerability")].append({
         "severity": sev,
-        "source": "sonar_vulnerability",
-        "type": "code_fix",
-        "action": v.get("message", "SonarQube vulnerability"),
         "file": component.split(":", 1)[-1] if ":" in component else component,
         "line": v.get("line"),
-        "rule": v.get("rule"),
+        "rule": v.get("rule", ""),
     })
+
+for message, findings in _vuln_by_message.items():
+    if len(findings) == 1:
+        f = findings[0]
+        items.append({
+            "severity": f["severity"],
+            "source": "sonar_vulnerability",
+            "type": "code_fix",
+            "action": message,
+            "file": f["file"],
+            "line": f["line"],
+            "rule": f["rule"],
+        })
+    else:
+        top_sev = min(findings, key=lambda f: SEVERITY_RANK.get(f["severity"], 3))["severity"]
+        items.append({
+            "severity": top_sev,
+            "source": "sonar_vulnerability",
+            "type": "code_fix_group",
+            "action": message,
+            "findings": findings,
+        })
 
 
 # ── SonarQube hotspots ────────────────────────────────────────────────────────
@@ -199,6 +223,34 @@ def sort_key(item):
     return (sev, type_rank, source_rank)
 
 items.sort(key=sort_key)
+for i, item in enumerate(items, 1):
+    item["n"] = i
+
+# Link package_upgrade items to their base_image_upgrade parent so the report
+# can show which OS package issues the base image upgrade would also resolve.
+_upgrade_by_base = {
+    item["base_image"]: item
+    for item in items
+    if item["type"] == "base_image_upgrade" and item.get("base_image")
+}
+for item in items:
+    if item["type"] == "package_upgrade" and item.get("base_image"):
+        parent = _upgrade_by_base.get(item["base_image"])
+        if parent is not None:
+            parent.setdefault("also_resolves", []).append({
+                "family": item.get("family", ""),
+                "fixes_breakdown": item.get("fixes_breakdown", {}),
+            })
+
+# Suppress package_upgrade items that have a base_image_upgrade parent — they are
+# already referenced in the parent's "Also resolves" note and the OS-package
+# remediation command (npm install) would be incorrect.
+_absorbed_item_numbers = {
+    item["n"]
+    for item in items
+    if item["type"] == "package_upgrade" and item.get("base_image") in _upgrade_by_base
+}
+items = [item for item in items if item["n"] not in _absorbed_item_numbers]
 for i, item in enumerate(items, 1):
     item["n"] = i
 
@@ -314,10 +366,39 @@ def _explain(item):
             cmd = f"docker pull {opt['image']} && docker compose build"
             option_lines.append(f"→ **{label}:** `{cmd}` — fixes {counts} ({remaining} vulns remain)")
         options_str = "\n".join(option_lines)
+
+        also = item.get("also_resolves", [])
+        also_str = ""
+        if also:
+            has_alternative = any(o["section"] == "alternative" for o in item.get("upgrade_options", []))
+            def _family_with_counts(r):
+                fixes = r.get("fixes_breakdown", {})
+                c = fixes.get("critical", 0)
+                h = fixes.get("high", 0)
+                counts = ", ".join(filter(None, [
+                    f"{c} Critical" if c else "",
+                    f"{h} High" if h else "",
+                ]))
+                return f"{r['family']} ({counts})" if counts else r["family"]
+
+            parts = [_family_with_counts(r) for r in also if r.get("family")]
+            if len(parts) == 1:
+                families_str = parts[0]
+            elif len(parts) == 2:
+                families_str = f"{parts[0]} and {parts[1]}"
+            else:
+                families_str = ", ".join(parts[:-1]) + f" and {parts[-1]}"
+            sentence1 = f"Fixing this also resolves {families_str} OS package CVEs — no separate action needed."
+            if has_alternative:
+                sentence2 = "Note: the alternative image eliminates these OS packages entirely; the major upgrade may only partially address them."
+            else:
+                sentence2 = "Note: coverage varies — re-run /security-posture after rebuilding to confirm what remains."
+            also_str = f"\n\n{sentence1}\n{sentence2}"
+
         return (
             f"Base image {base_img} ({svc_str}) has fixable CVEs. "
             f"This is a rebuild-only change — no application code modifications required. "
-            f"Choose one upgrade path:\n\n{options_str}"
+            f"Choose one upgrade path:\n\n{options_str}{also_str}"
         )
 
     if t == "oss_upgrade":
@@ -339,6 +420,20 @@ def _explain(item):
         services = item.get("services", [])
         svc_str = f" (run inside the {services[0]} container)" if len(services) == 1 else ""
         return f"{detail}{svc_str}".strip() if detail else "Upgrade the package to resolve the listed CVEs."
+
+    if t == "code_fix_group":
+        findings = item.get("findings", [])
+        count = len(findings)
+        finding_lines = []
+        for f in findings:
+            loc = f"{f['file']}:{f['line']}" if f.get("line") else f.get("file", "")
+            finding_lines.append(f"- {loc}")
+        locations = "\n".join(finding_lines)
+        return (
+            f"{count} {'finding' if count == 1 else 'findings'}:\n\n"
+            f"{locations}\n\n"
+            f"Reply \"{item['n']}\" to work through these with sonar-fix-issue."
+        )
 
     if t == "code_fix":
         file_ = item.get("file", "")
@@ -386,6 +481,9 @@ def _shell_command(item):
 
     if t == "base_image_upgrade":
         return ""  # options are embedded in _explain; suppress the → line
+
+    if t == "code_fix_group":
+        return ""  # drill-in instruction is embedded in _explain; suppress the → line
 
     if t in ("oss_upgrade", "package_upgrade", "dependency"):
         pkg_mgr = item.get("package_manager") or "npm"
