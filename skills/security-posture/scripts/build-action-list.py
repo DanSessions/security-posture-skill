@@ -136,6 +136,7 @@ for rec in load(os.path.join(CACHE_DIR, "snyk_recommendations.json"), []):
         "fixes_breakdown": breakdown,
         "resolves": rec.get("resolves", []),
         "package_manager": rec.get("package_manager"),
+        "upgrade_options": rec.get("upgrade_options", []),
     })
 
 
@@ -193,8 +194,7 @@ for h in hotspots:
 
 def sort_key(item):
     sev = SEVERITY_RANK.get(item.get("severity", "low"), 3)
-    # Within the same severity, base image pulls come first (they're compound actions)
-    type_rank = 0 if item.get("type") == "base_image_outdated" else 1
+    type_rank = 0 if item.get("type") in ("base_image_outdated", "base_image_upgrade") else 1
     source_rank = 0 if item["source"].startswith("snyk_") else 1
     return (sev, type_rank, source_rank)
 
@@ -293,6 +293,33 @@ def _explain(item):
             f"no code changes required."
         ).strip()
 
+    if t == "base_image_upgrade":
+        base_img = item.get("action", "").replace("Upgrade base image ", "")
+        services = item.get("services", [])
+        svc_str = f"used by {', '.join(services)}" if services else ""
+        section_labels = {"major": "Major upgrade", "minor": "Minor/patch upgrade", "alternative": "Alternative image"}
+        option_lines = []
+        for opt in item.get("upgrade_options", []):
+            fixes = opt.get("fixes_breakdown", {})
+            c = fixes.get("critical", 0)
+            h = fixes.get("high", 0)
+            m = fixes.get("medium", 0)
+            counts = ", ".join(filter(None, [
+                f"{c} Critical" if c else "",
+                f"{h} High" if h else "",
+                f"{m} Medium" if m else "",
+            ]))
+            remaining = opt.get("remaining_count", 0)
+            label = section_labels.get(opt["section"], opt["section"])
+            cmd = f"docker pull {opt['image']} && docker compose build"
+            option_lines.append(f"→ **{label}:** `{cmd}` — fixes {counts} ({remaining} vulns remain)")
+        options_str = "\n".join(option_lines)
+        return (
+            f"Base image {base_img} ({svc_str}) has fixable CVEs. "
+            f"This is a rebuild-only change — no application code modifications required. "
+            f"Choose one upgrade path:\n\n{options_str}"
+        )
+
     if t == "oss_upgrade":
         detail = item.get("detail", "")
         breakdown = item.get("fixes_breakdown", {})
@@ -357,6 +384,9 @@ def _shell_command(item):
     if t == "base_image_outdated":
         return detail  # already "docker pull X && docker compose build"
 
+    if t == "base_image_upgrade":
+        return ""  # options are embedded in _explain; suppress the → line
+
     if t in ("oss_upgrade", "package_upgrade", "dependency"):
         pkg_mgr = item.get("package_manager") or "npm"
         services = item.get("services", [])
@@ -385,13 +415,13 @@ def render_report(data):
     lines.append("")
 
     if crit or high or gate == "FAILED":
-        lines.append(f"{emoji} Action required — {crit} Critical · {high} High · Quality gate {gate or 'unknown'}")
+        lines.append(f"{emoji} Action Required — {crit} Critical · {high} High · Quality Gate {gate or 'unknown'}")
     else:
         lines.append(f"{emoji} No Critical or High findings")
     lines.append("")
 
     if report_items:
-        lines.append("### What needs fixing")
+        lines.append("### What Needs Fixing")
         lines.append("")
         for item in report_items:
             n = item["n"]
@@ -407,10 +437,12 @@ def render_report(data):
             cmd = _shell_command(item)
             if cmd:
                 lines.append(f"→ `{cmd}`")
-            elif action and not action.startswith("→"):
-                lines.append(f"→ `{action}`")
-            else:
-                lines.append(f"→ {action}")
+            elif cmd is None:
+                if action and not action.startswith("→"):
+                    lines.append(f"→ `{action}`")
+                else:
+                    lines.append(f"→ {action}")
+            # cmd == "" → suppress the → line (options embedded in explanation)
             lines.append("")
     else:
         lines.append("### No Critical or High findings — the project is clean.")
@@ -419,7 +451,7 @@ def render_report(data):
     lines.append("---")
 
     if gate_summary and gate == "FAILED":
-        lines.append(f"Quality gate: ❌ {gate_summary}")
+        lines.append(f"Quality Gate: ❌ {gate_summary}")
         lines.append("")
 
     med = sup.get("medium", 0)
