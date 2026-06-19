@@ -15,7 +15,6 @@ Reads:
 
 Writes action_list.json and security_posture_report.md.
 """
-import glob
 import json
 import os
 import subprocess
@@ -39,13 +38,6 @@ HOTSPOT_SEVERITY_MAP = {
     "LOW": "low",
 }
 
-METRIC_DISPLAY_NAMES = {
-    "new_security_rating": "New Security Rating",
-    "security_rating": "Security Rating",
-    "new_security_hotspots_reviewed": "New Security Hotspots Reviewed",
-    "security_hotspots_reviewed": "Security Hotspots Reviewed",
-}
-
 METRIC_SHORT_NAMES = {
     "new_security_rating": "Security Rating",
     "security_rating": "Security Rating",
@@ -56,10 +48,26 @@ METRIC_SHORT_NAMES = {
 RATING_LETTERS = {"1": "A", "2": "B", "3": "C", "4": "D", "5": "E"}
 
 
+def _fmt_counts(breakdown, levels=("critical", "high", "medium", "low")):
+    labels = {"critical": "Critical", "high": "High", "medium": "Medium", "low": "Low"}
+    return ", ".join(f"{breakdown[s]} {labels[s]}" for s in levels if breakdown.get(s))
+
+
+def _fmt_loc(file_, line):
+    return f"{file_}:{line}" if line else file_
+
+
+def _fmt_rule(rule):
+    return f" ({rule})" if rule else ""
+
+
 def read_project_key():
-    for line in open("sonar-project.properties").readlines() if os.path.exists("sonar-project.properties") else []:
-        if line.strip().startswith("sonar.projectKey="):
-            return line.strip().split("=", 1)[1].strip()
+    if not os.path.exists("sonar-project.properties"):
+        return "unknown"
+    with open("sonar-project.properties") as f:
+        for line in f:
+            if line.strip().startswith("sonar.projectKey="):
+                return line.strip().split("=", 1)[1].strip()
     return "unknown"
 
 
@@ -238,8 +246,6 @@ def sort_key(item):
     return (sev, type_rank, source_rank)
 
 items.sort(key=sort_key)
-for i, item in enumerate(items, 1):
-    item["n"] = i
 
 # Link package_upgrade items to their base_image_upgrade parent so the report
 # can show which OS package issues the base image upgrade would also resolve.
@@ -260,12 +266,10 @@ for item in items:
 # Suppress package_upgrade items that have a base_image_upgrade parent — they are
 # already referenced in the parent's "Also resolves" note and the OS-package
 # remediation command (npm install) would be incorrect.
-_absorbed_item_numbers = {
-    item["n"]
-    for item in items
-    if item["type"] == "package_upgrade" and item.get("base_image") in _upgrade_by_base
-}
-items = [item for item in items if item["n"] not in _absorbed_item_numbers]
+items = [
+    item for item in items
+    if not (item["type"] == "package_upgrade" and item.get("base_image") in _upgrade_by_base)
+]
 for i, item in enumerate(items, 1):
     item["n"] = i
 
@@ -279,12 +283,11 @@ if isinstance(oss, dict):
         if sev in ("medium", "low"):
             suppressed[sev] += 1
 
-for path in glob.glob(os.path.join(CACHE_DIR, "snyk_container_deduped.json")):
-    for group in load(path, []):
-        for v in group.get("vulnerabilities", []):
-            sev = v.get("severity", "low").lower()
-            if sev in ("medium", "low"):
-                suppressed[sev] += 1
+for group in load(os.path.join(CACHE_DIR, "snyk_container_deduped.json"), []):
+    for v in group.get("vulnerabilities", []):
+        sev = v.get("severity", "low").lower()
+        if sev in ("medium", "low"):
+            suppressed[sev] += 1
 
 
 # ── Status emoji and counts ───────────────────────────────────────────────────
@@ -342,16 +345,7 @@ def _explain(item):
         for r in resolves:
             pkg = r.get("family", "unknown")
             breakdown = r.get("severity_breakdown", {})
-            c = breakdown.get("critical", 0)
-            h = breakdown.get("high", 0)
-            m = breakdown.get("medium", 0)
-            l = breakdown.get("low", 0)
-            counts = ", ".join(filter(None, [
-                f"{c} Critical" if c else "",
-                f"{h} High" if h else "",
-                f"{m} Medium" if m else "",
-                f"{l} Low" if l else "",
-            ]))
+            counts = _fmt_counts(breakdown)
             if counts:
                 parts.append(f"{pkg} has {counts} CVEs")
         services = item.get("services", [])
@@ -381,14 +375,7 @@ def _explain(item):
         option_blocks = []
         for i, opt in enumerate(opts):
             fixes = opt.get("fixes_breakdown", {})
-            c = fixes.get("critical", 0)
-            h = fixes.get("high", 0)
-            m = fixes.get("medium", 0)
-            counts = ", ".join(filter(None, [
-                f"{c} Critical" if c else "",
-                f"{h} High" if h else "",
-                f"{m} Medium" if m else "",
-            ]))
+            counts = _fmt_counts(fixes, ("critical", "high", "medium"))
             remaining = opt.get("remaining_count", 0)
             is_alt = opt["section"] == "alternative"
             verb = "switch to" if is_alt else "upgrade to"
@@ -409,14 +396,7 @@ def _explain(item):
     if t == "oss_upgrade":
         detail = item.get("detail", "")
         breakdown = item.get("fixes_breakdown", {})
-        c = breakdown.get("critical", 0)
-        h = breakdown.get("high", 0)
-        m = breakdown.get("medium", 0)
-        counts = ", ".join(filter(None, [
-            f"{c} Critical" if c else "",
-            f"{h} High" if h else "",
-            f"{m} Medium" if m else "",
-        ]))
+        counts = _fmt_counts(breakdown, ("critical", "high", "medium"))
         count_str = f" — fixes {counts}" if counts else ""
         return f"Upgrade to {detail}{count_str}." if detail else "Upgrade the package to resolve the listed CVEs."
 
@@ -444,12 +424,9 @@ def _explain(item):
         )
 
     if t == "code_fix":
-        file_ = item.get("file", "")
-        line = item.get("line")
-        rule = item.get("rule", "")
         msg = item.get("action", "")
-        loc = f"{file_}:{line}" if line else file_
-        rule_str = f" ({rule})" if rule else ""
+        loc = _fmt_loc(item.get("file", ""), item.get("line"))
+        rule_str = _fmt_rule(item.get("rule", ""))
         return (
             f"{msg}\n\n"
             f"`{loc}`{rule_str}\n\n"
@@ -457,12 +434,9 @@ def _explain(item):
         ).strip()
 
     if t == "review":
-        file_ = item.get("file", "")
-        line = item.get("line")
-        rule = item.get("rule", "")
         msg = item.get("action", "")
-        loc = f"{file_}:{line}" if line else file_
-        rule_str = f" ({rule})" if rule else ""
+        loc = _fmt_loc(item.get("file", ""), item.get("line"))
+        rule_str = _fmt_rule(item.get("rule", ""))
         prefix = (
             f"This is a {sev} severity hotspot but it is directly causing the quality gate to fail. "
             if item.get("gate_blocking") else ""
@@ -577,12 +551,9 @@ def render_report(data):
         )
         lines.append("")
         for item in report_hotspots:
-            file_ = item.get("file", "")
-            line = item.get("line")
-            rule = item.get("rule", "")
+            loc = _fmt_loc(item.get("file", ""), item.get("line"))
+            rule_str = _fmt_rule(item.get("rule", ""))
             msg = item.get("action", "")
-            loc = f"{file_}:{line}" if line else file_
-            rule_str = f" ({rule})" if rule else ""
             label = "[Blocking gate]" if item.get("gate_blocking") else f"[{item.get('severity', 'high').upper()}]"
             lines.append(f"**{label}** `{loc}`{rule_str} — {msg}")
         lines.append("")

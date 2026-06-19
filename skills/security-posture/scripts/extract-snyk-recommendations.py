@@ -159,6 +159,7 @@ for path in sorted(glob.glob(CONTAINER_PATTERN)):
         if base_image not in base_image_upgrades:
             base_image_upgrades[base_image] = {"services": set(), "options": {}}
         base_image_upgrades[base_image]["services"].add(service)
+        upgrade_options = base_image_upgrades[base_image]["options"]
         for opt in parse_upgrade_options(advice):
             fixes = {
                 sev: current_breakdown.get(sev, 0) - opt["severity_breakdown"].get(sev, 0)
@@ -169,9 +170,9 @@ for path in sorted(glob.glob(CONTAINER_PATTERN)):
                 continue
             section = opt["section"]
             fixes_count = sum(fixes.values())
-            existing_opt = base_image_upgrades[base_image]["options"].get(section)
+            existing_opt = upgrade_options.get(section)
             if existing_opt is None or fixes_count > existing_opt["fixes_count"]:
-                base_image_upgrades[base_image]["options"][section] = {
+                upgrade_options[section] = {
                     "section": section,
                     "image": opt["image"],
                     "fixes_count": fixes_count,
@@ -314,9 +315,7 @@ def sort_key(r):
     t = r["type"]
     sev = SEVERITY_RANK.get(r.get("top_severity") or "low", 3)
     fixes = -(r.get("fixes_count") or 0)
-    if t == "base_image_outdated":
-        return (0, sev, fixes)
-    if t == "base_image_upgrade":
+    if t in ("base_image_outdated", "base_image_upgrade"):
         return (0, sev, fixes)
     return (1, sev, fixes)
 
