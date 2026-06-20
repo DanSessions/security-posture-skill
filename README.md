@@ -40,43 +40,73 @@ Bypass data gethering from Snyk or SonarQube and just generate the report using 
 ## Example Output
 
 ```
-## Security Posture — my-app (main)
+🔴 Action Required — 1 Critical · 4 High · 2 security hotspots unreviewed
 
-🔴 ACTION REQUIRED — 1 Critical · 2 High · Quality Gate FAILED
+What Needs Fixing
 
-### What Needs Fixing
+1. [CRITICAL] Upgrade base image node:20
 
-**1. [CRITICAL] Pull latest node:20 base image (affects: api, ui)**
+Affects: api, ui services. Rebuild-only — no application code changes.
 
-imagemagick (8:6.9.11.60+dfsg-1.6+deb12u10) has 12 Critical, 30 High, 54 Medium CVEs; openssl (3.0.20-1~deb12u2) has 4 Critical, 16 High CVEs. Pulling the latest patch and rebuilding resolves all of these across api, ui — no code changes required.
+Option A (recommended): switch to node:20.20.2-alpine3.23
+→ docker pull node:20.20.2-alpine3.23 && docker compose build
+Fixes 8 Critical, 31 High, 21 Medium (15 vulns remain). Eliminates imagemagick and openssh OS package CVEs.
 
-→ `docker pull node:20 && docker compose build`
+Option B: upgrade to node:24.17.0
+→ docker pull node:24.17.0 && docker compose build
+Fixes 3 Critical, 18 High, 13 Medium (353 vulns remain). May only partially address OS package CVEs.
 
-**2. [HIGH] Upgrade next to 15.5.18**
+2. [HIGH] Upgrade next
 
-The current version of Next.js in the ui package has 10 High, 5 Medium, and 1 Low vulnerabilities. Upgrading to 15.5.18 resolves all 16 findings in a single step.
+Upgrade to next@15.5.18 — fixes 10 High, 5 Medium.
 
-→ `docker compose run --rm ui npm install next@15.5.18`
+→ npm install next@15.5.18
 
-**3. [HIGH] Upgrade aws-cdk-lib to 2.245.0**
+3. [HIGH] Upgrade aws-cdk-lib
 
-The current version of aws-cdk-lib carries 7 High and 1 Medium vulnerability. Upgrading to 2.245.0 resolves all 8 findings.
+Upgrade to aws-cdk-lib@2.245.0 — fixes 7 High, 1 Medium.
 
-→ `docker compose run --rm api npm install aws-cdk-lib@2.245.0`
+→ npm install aws-cdk-lib@2.245.0
 
-**4. [LOW · Blocking Gate] Review pinned action tag in .github/workflows/pr-build-test.yml:18 (githubactions:S7637)**
+4. [HIGH] Define exact package version to avoid installing unverified releases.
 
-This is a LOW severity hotspot but it is directly causing the quality gate to fail. SonarQube flagged a GitHub Actions step using a mutable tag (e.g. actions/checkout@v4) rather than a full commit SHA — if the upstream action is compromised, malicious code could run in your CI pipeline. A reviewer needs to confirm and either pin the SHA or mark it Safe.
+Define exact package version to avoid installing unverified releases.
 
-→ Replace the tag with the full SHA, then mark the hotspot as Safe in SonarQube.
+5 locations (docker:S8543):
 
----
-Quality Gate: ❌ New Security Rating: C (need A) · New Security Hotspots Reviewed: 50.0% (need 100%)
+- api/Dockerfile:17
+- .github/workflows/cdk-deploy.yml:44
+- .github/workflows/cdk-diff.yml:43
+- .github/workflows/pr-build-test.yml:116
+- .github/workflows/pr-build-test.yml:120
 
-40 Medium and 410 Low severity findings are not listed above — they are real but lower priority. Resolve the items above first, then re-run /security-posture to reassess.
+Reply "4" to work through these with sonar-fix-issue.
 
----
-Reply with a number to drill into any item, or "go" to work through them in order.
+5. [HIGH] Using dependencies without locking resolved versions is security-sensitive.
+
+Using dependencies without locking resolved versions is security-sensitive.
+
+3 locations (githubactions:S8543):
+
+- .github/workflows/pr-build-test.yml:67
+- .github/workflows/pr-build-test.yml:44
+- .github/workflows/pr-build-test.yml:109
+
+Reply "5" to work through these with sonar-fix-issue.
+
+Hotspots Requiring Review
+
+These require human review, not code changes — confirm whether each is exploitable or a false positive, then mark it Reviewed in SonarQube.
+
+[Blocking gate] .github/workflows/pr-build-test.yml:18 (githubactions:S7637) — Use full commit SHA hash for this dependency.
+[Blocking gate] .github/workflows/sonarcloud.yml:19 (githubactions:S7637) — Use full commit SHA hash for this dependency.
+
+Quality Gate: FAILED
+
+    Security Rating    C  (need A)
+    Hotspots Reviewed  50%  (need 100%)
+
+49 Medium and 536 Low severity findings are not shown — address the items above first, then re-run /security-posture to reassess.
 ```
 
 ## What It Reports

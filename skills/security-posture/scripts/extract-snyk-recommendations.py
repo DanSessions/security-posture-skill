@@ -39,6 +39,7 @@ Output: snyk_recommendations.json
 import glob
 import json
 import os
+import re
 import sys
 from collections import defaultdict
 
@@ -62,12 +63,73 @@ def package_family(upgrade_path_target):
     return upgrade_path_target.split("/")[0].split("@")[0]
 
 
+def parse_current_breakdown(advice):
+    """Parse the current base image's severity breakdown from the first stats table in advice."""
+    for msg in advice:
+        if msg.get("bold"):
+            continue
+        text = msg.get("message", "")
+        for line in text.split("\n"):
+            if not line.strip() or "Base Image" in line or "Vulnerabilities" in line:
+                continue
+            breakdown = {}
+            for m in re.finditer(r"(\d+)\s+(critical|high|medium|low)", line):
+                breakdown[m.group(2)] = int(m.group(1))
+            if breakdown:
+                return breakdown
+    return {}
+
+
+def parse_upgrade_options(advice):
+    """Parse per-section upgrade options from REMEDIATION_AVAILABLE advice messages."""
+    options = []
+    section = None
+    for msg in advice:
+        text = msg.get("message", "")
+        if msg.get("bold"):
+            if "Major upgrades" in text:
+                section = "major"
+            elif "Minor" in text or "Patch" in text:
+                section = "minor"
+            elif "Alternative" in text:
+                section = "alternative"
+            continue
+        if section is None:
+            continue
+        for line in text.split("\n"):
+            line = line.strip()
+            if not line or "Base Image" in line or "Vulnerabilities" in line:
+                continue
+            parts = line.split(None, 1)
+            if len(parts) < 2:
+                continue
+            image = parts[0]
+            count_match = re.match(r"(\d+)\s+(.*)", parts[1].strip())
+            if not count_match:
+                continue
+            vuln_count = int(count_match.group(1))
+            breakdown = {}
+            for m in re.finditer(r"(\d+)\s+(critical|high|medium|low)", count_match.group(2)):
+                breakdown[m.group(2)] = int(m.group(1))
+            options.append({
+                "image": image,
+                "section": section,
+                "vuln_count": vuln_count,
+                "severity_breakdown": breakdown,
+            })
+    return options
+
+
 recommendations = []
 
 # ── Container scans ──────────────────────────────────────────────────────────
 
 # Track base image recommendations across services to avoid duplicates
 base_image_services: dict[str, list[str]] = defaultdict(list)
+
+# Track base image upgrade options per base_image from REMEDIATION_AVAILABLE
+# key: base_image → {services, options: {section → best option for that section}}
+base_image_upgrades: dict[str, dict] = {}
 
 # Track package upgrade recommendations across services
 # key: (base_image, package_family) → {services, vulns, breakdown}
@@ -86,9 +148,37 @@ for path in sorted(glob.glob(CONTAINER_PATTERN)):
     base_image = docker.get("baseImage", "unknown")
     remediation = docker.get("baseImageRemediation", {})
 
-    # Base image outdated
+    # Base image outdated (same-tag patch available)
     if remediation.get("code") == "OUTDATED_BASE_IMAGE":
         base_image_services[base_image].append(service)
+
+    # Upgrade path available (major version or alternative image)
+    elif remediation.get("code") == "REMEDIATION_AVAILABLE":
+        advice = remediation.get("advice", [])
+        current_breakdown = parse_current_breakdown(advice)
+        if base_image not in base_image_upgrades:
+            base_image_upgrades[base_image] = {"services": set(), "options": {}}
+        base_image_upgrades[base_image]["services"].add(service)
+        upgrade_options = base_image_upgrades[base_image]["options"]
+        for opt in parse_upgrade_options(advice):
+            fixes = {
+                sev: current_breakdown.get(sev, 0) - opt["severity_breakdown"].get(sev, 0)
+                for sev in ("critical", "high", "medium", "low")
+                if current_breakdown.get(sev, 0) - opt["severity_breakdown"].get(sev, 0) > 0
+            }
+            if not (fixes.get("critical", 0) or fixes.get("high", 0)):
+                continue
+            section = opt["section"]
+            fixes_count = sum(fixes.values())
+            existing_opt = upgrade_options.get(section)
+            if existing_opt is None or fixes_count > existing_opt["fixes_count"]:
+                upgrade_options[section] = {
+                    "section": section,
+                    "image": opt["image"],
+                    "fixes_count": fixes_count,
+                    "fixes_breakdown": fixes,
+                    "remaining_count": opt["vuln_count"],
+                }
 
     # Package upgrades — group by package family within this base image
     for v in data.get("vulnerabilities", []):
@@ -141,6 +231,27 @@ for base_image, services in base_image_services.items():
         "resolves": resolves,
     })
 
+# Emit base image upgrade recommendations (one per base image, all sections combined)
+SECTION_ORDER = ["major", "minor", "alternative"]
+for base_img, entry in base_image_upgrades.items():
+    options = [entry["options"][s] for s in SECTION_ORDER if s in entry["options"]]
+    if not options:
+        continue
+    best = max(options, key=lambda o: o["fixes_count"])
+    fixes = best["fixes_breakdown"]
+    recommendations.append({
+        "type": "base_image_upgrade",
+        "action": f"Upgrade base image {base_img}",
+        "base_image": base_img,
+        "detail": "",
+        "services": sorted(entry["services"]),
+        "fixes_count": best["fixes_count"],
+        "severity_breakdown": fixes,
+        "top_severity": top_severity(fixes),
+        "upgrade_options": options,
+        "resolves": [],
+    })
+
 # Emit package upgrade recommendations (skip those absorbed by a base image pull)
 for (base_image, family), entry in package_upgrades.items():
     if (base_image, family) in absorbed_keys:
@@ -149,6 +260,8 @@ for (base_image, family), entry in package_upgrades.items():
     recommendations.append({
         "type": "package_upgrade",
         "action": f"Upgrade {family} in {base_image}",
+        "base_image": base_image,
+        "family": family,
         "detail": entry["detail"],
         "services": sorted(entry["services"]),
         "fixes_count": entry["vulns"],
@@ -197,13 +310,14 @@ if os.path.exists(OSS_FILE):
 
 # ── Sort and write ────────────────────────────────────────────────────────────
 
-# base_image_outdated always floats to top (unknown severity but high signal)
-# within typed groups: sort by severity rank, then fixes_count descending
+# base_image_* types float to top; within them, sort by severity then fixes_count
 def sort_key(r):
-    if r["type"] == "base_image_outdated":
-        return (0, 0, 0)
+    t = r["type"]
     sev = SEVERITY_RANK.get(r.get("top_severity") or "low", 3)
-    return (1, sev, -(r["fixes_count"] or 0))
+    fixes = -(r.get("fixes_count") or 0)
+    if t in ("base_image_outdated", "base_image_upgrade"):
+        return (0, sev, fixes)
+    return (1, sev, fixes)
 
 recommendations.sort(key=sort_key)
 
