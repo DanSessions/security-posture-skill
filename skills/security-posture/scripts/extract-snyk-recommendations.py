@@ -223,7 +223,7 @@ for base_image, services in base_image_services.items():
     recommendations.append({
         "type": "base_image_outdated",
         "action": f"Pull latest {base_image}",
-        "detail": f"docker pull {base_image} && docker compose build",
+        "detail": f"Update the FROM line in your Dockerfile to the latest {base_image} digest, then rebuild with `docker compose build`.",
         "services": sorted(set(services)),
         "fixes_count": sum(r["fixes_count"] for r in resolves) if resolves else None,
         "severity_breakdown": breakdown if breakdown else None,
