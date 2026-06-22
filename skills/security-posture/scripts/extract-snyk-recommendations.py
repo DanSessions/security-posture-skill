@@ -137,12 +137,19 @@ package_upgrades: dict[tuple, dict] = defaultdict(
     lambda: {"services": set(), "vulns": 0, "breakdown": defaultdict(int), "detail": ""}
 )
 
+# Track which Dockerfile belongs to each service
+service_dockerfiles: dict[str, str] = {}
+
 for path in sorted(glob.glob(CONTAINER_PATTERN)):
     if path.endswith("_deduped.json"):
         continue
     service = os.path.basename(path).removeprefix("snyk_container_").removesuffix(".json")
     with open(path) as f:
         data = json.load(f)
+
+    raw_df = data.get("targetFile", "Dockerfile")
+    rel_df = os.path.relpath(raw_df)
+    service_dockerfiles[service] = raw_df if rel_df.startswith("..") else rel_df
 
     docker = data.get("docker", {})
     base_image = docker.get("baseImage", "unknown")
@@ -220,11 +227,13 @@ for base_image, services in base_image_services.items():
         absorbed_keys.add((base_image, family))
 
     breakdown = dict(combined_breakdown)
+    svc_list = sorted(set(services))
     recommendations.append({
         "type": "base_image_outdated",
         "action": f"Pull latest {base_image}",
         "detail": f"Update the FROM line in your Dockerfile to the latest {base_image} digest, then rebuild with `docker compose build`.",
-        "services": sorted(set(services)),
+        "services": svc_list,
+        "dockerfiles": {svc: service_dockerfiles.get(svc, "Dockerfile") for svc in svc_list},
         "fixes_count": sum(r["fixes_count"] for r in resolves) if resolves else None,
         "severity_breakdown": breakdown if breakdown else None,
         "top_severity": top_severity(breakdown) if breakdown else None,
@@ -239,12 +248,14 @@ for base_img, entry in base_image_upgrades.items():
         continue
     best = max(options, key=lambda o: o["fixes_count"])
     fixes = best["fixes_breakdown"]
+    svc_list = sorted(entry["services"])
     recommendations.append({
         "type": "base_image_upgrade",
         "action": f"Upgrade base image {base_img}",
         "base_image": base_img,
         "detail": "",
-        "services": sorted(entry["services"]),
+        "services": svc_list,
+        "dockerfiles": {svc: service_dockerfiles.get(svc, "Dockerfile") for svc in svc_list},
         "fixes_count": best["fixes_count"],
         "severity_breakdown": fixes,
         "top_severity": top_severity(fixes),
