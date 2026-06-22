@@ -162,6 +162,12 @@ Gather raw issues, then filter to vulnerabilities only (the SonarQube CLI has no
 
 Replace `<PROJECT_KEY>` with the value resolved in Step 2. If Step 3 returned `pr:<number>`, append `--pr <number>` to the gather command. If Step 3 returned `default`, pass no additional arguments.
 
+If either script fails, note the error, continue to Step 5, and append this warning after the report output:
+
+```
+⚠ SonarQube vulnerability data unavailable — <reason>. Run /sonar-integrate if this is an auth or configuration issue.
+```
+
 ### 4d: Snyk OSS Dependencies
 
 Gather raw issues and deduplicate the results:
@@ -172,6 +178,12 @@ Gather raw issues and deduplicate the results:
 ```
 
 Non-zero exit from the gather script is expected when vulnerabilities exist — always run deduplication regardless.
+
+If deduplication fails, or if the gather script fails for a reason other than found vulnerabilities (e.g. missing `package.json`, network error, auth failure), note the error, continue to Step 5, and append this warning after the report output:
+
+```
+⚠ Snyk OSS data unavailable — <reason>. Check that snyk is authenticated (`snyk whoami`) and that a package manifest exists.
+```
 
 ### 4e: Snyk Container
 
