@@ -174,6 +174,7 @@ for v in load(os.path.join(CACHE_DIR, "sonar_vulnerabilities.json"), []):
     component = v.get("component", "")
     _vuln_by_message[v.get("message", "SonarQube vulnerability")].append({
         "severity": sev,
+        "sonar_severity": v.get("severity", "MAJOR"),
         "file": component.split(":", 1)[-1] if ":" in component else component,
         "line": v.get("line"),
         "rule": v.get("rule", ""),
@@ -184,6 +185,7 @@ for message, findings in _vuln_by_message.items():
         f = findings[0]
         items.append({
             "severity": f["severity"],
+            "sonar_severity": f["sonar_severity"],
             "source": "sonar_vulnerability",
             "type": "code_fix",
             "action": message,
@@ -192,9 +194,10 @@ for message, findings in _vuln_by_message.items():
             "rule": f["rule"],
         })
     else:
-        top_sev = min(findings, key=lambda f: SEVERITY_RANK.get(f["severity"], 3))["severity"]
+        top = min(findings, key=lambda f: SEVERITY_RANK.get(f["severity"], 3))
         items.append({
-            "severity": top_sev,
+            "severity": top["severity"],
+            "sonar_severity": top["sonar_severity"],
             "source": "sonar_vulnerability",
             "type": "code_fix_group",
             "action": message,
@@ -328,7 +331,7 @@ with open(os.path.join(CACHE_DIR, "action_list.json"), "w") as f:
 # ── Pre-render markdown report ────────────────────────────────────────────────
 
 def _sev_label(item):
-    sev = item.get("severity", "low").upper()
+    sev = item.get("sonar_severity") or item.get("severity", "low").upper()
     if item.get("gate_blocking"):
         return f"{sev} · blocking gate"
     return sev
