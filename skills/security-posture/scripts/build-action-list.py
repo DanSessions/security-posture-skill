@@ -603,12 +603,6 @@ def render_report(data):
     if report_notes:
         lines.append("")
 
-    lines.append("---")
-    if report_hotspots:
-        lines.append('Reply with a number to drill into any item, a letter (e.g. "a") to drill into any hotspot, or "go" to work through them in order.')
-    else:
-        lines.append('Reply with a number to drill into any item, or "go" to work through them in order.')
-
     return "\n".join(lines)
 
 
