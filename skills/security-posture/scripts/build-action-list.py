@@ -57,6 +57,16 @@ def _fmt_loc(file_, line):
     return f"{file_}:{line}" if line else file_
 
 
+def _fmt_df_list(paths):
+    """Format a list of Dockerfile paths as a natural-language inline list with backticks."""
+    ticked = [f"`{p}`" for p in paths]
+    if len(ticked) == 1:
+        return ticked[0]
+    if len(ticked) == 2:
+        return f"{ticked[0]} and {ticked[1]}"
+    return ", ".join(ticked[:-1]) + f", and {ticked[-1]}"
+
+
 def _fmt_rule(rule):
     return f" ({rule})" if rule else ""
 
@@ -158,6 +168,7 @@ for rec in load(os.path.join(CACHE_DIR, "snyk_recommendations.json"), []):
         "upgrade_options": rec.get("upgrade_options", []),
         "base_image": rec.get("base_image"),
         "family": rec.get("family"),
+        "dockerfiles": rec.get("dockerfiles", {}),
     })
 
 
@@ -351,10 +362,17 @@ def _explain(item):
         services = item.get("services", [])
         svc_str = f" across {', '.join(services)}" if services else ""
         pkg_sentences = "; ".join(parts) + "." if parts else ""
+        dockerfiles = item.get("dockerfiles", {})
+        df_values = list(dockerfiles.values())
+        if df_values:
+            df_note = f"Edit {_fmt_df_list(df_values)} — update the FROM line to the latest digest, then run `docker compose build`."
+        else:
+            df_note = "Update the FROM line in your Dockerfile to the latest digest, then run `docker compose build`."
         return (
             f"{pkg_sentences} "
             f"Pulling the latest patch and rebuilding resolves all of these{svc_str} — "
-            f"no code changes required."
+            f"no code changes required.\n\n"
+            f"{df_note}"
         ).strip()
 
     if t == "base_image_upgrade":
@@ -372,6 +390,8 @@ def _explain(item):
         # Sort options by remaining vulns ascending; fewest remaining = recommended
         opts = sorted(item.get("upgrade_options", []), key=lambda o: o.get("remaining_count", 0))
         option_letters = "ABCDEFGHIJ"
+        dockerfiles = item.get("dockerfiles", {})
+        df_values = list(dockerfiles.values())
         option_blocks = []
         for i, opt in enumerate(opts):
             fixes = opt.get("fixes_breakdown", {})
@@ -380,8 +400,11 @@ def _explain(item):
             is_alt = opt["section"] == "alternative"
             verb = "switch to" if is_alt else "upgrade to"
             rec_str = " (recommended)" if i == 0 else ""
-            header = f"Option {option_letters[i]}{rec_str}: {verb} {opt['image']}"
-            cmd = f"→ `docker pull {opt['image']} && docker compose build`"
+            header = f"Option {option_letters[i]}{rec_str}: {verb} `{opt['image']}`"
+            if df_values:
+                instruction = f"Edit {_fmt_df_list(df_values)} — change the FROM line to `{opt['image']}`, then run `docker compose build`."
+            else:
+                instruction = f"Update the FROM line in your Dockerfile to `{opt['image']}`, then rebuild with `docker compose build`."
             fixes_str = f"Fixes {counts} ({remaining} vulns remain)."
             if also_families:
                 families_str = " and ".join(also_families) if len(also_families) <= 2 else ", ".join(also_families[:-1]) + f" and {also_families[-1]}"
@@ -389,7 +412,7 @@ def _explain(item):
                 detail = f"{fixes_str} {os_note}"
             else:
                 detail = fixes_str
-            option_blocks.append(f"{header}\n{cmd}\n{detail}")
+            option_blocks.append(f"{header}\n{instruction}\n{detail}")
 
         return f"{lead}\n\n" + "\n\n".join(option_blocks)
 
@@ -459,7 +482,7 @@ def _shell_command(item):
     detail = item.get("detail", "")
 
     if t == "base_image_outdated":
-        return detail  # already "docker pull X && docker compose build"
+        return ""  # instruction is in detail; no shell command to show
 
     if t == "base_image_upgrade":
         return ""  # options are embedded in _explain; suppress the → line
