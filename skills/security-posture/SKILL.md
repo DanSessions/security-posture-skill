@@ -235,6 +235,10 @@ The script writes two files:
 
 Read `~/.cache/security-posture/security_posture_report.md` and output its contents verbatim. Do not reformat, reorder, renumber, or paraphrase — the script has already produced the correct markdown. Output the file contents exactly as-is.
 
+Then output this prompt as your own message:
+
+> Reply with a number to drill into any item, a letter (e.g. `a`) to drill into any hotspot, or `go` to work through them all.
+
 ---
 
 ## Step 6: Drill Into a Finding
