@@ -5,13 +5,12 @@ You are running the `/security-posture` skill. Your job is to aggregate security
 Usage:
 - `/security-posture` — current project, default branch
 - `/security-posture --pr 42` — pull request
+- `/security-posture --report` — re-render report from existing cache without re-scanning
 
 ---
-## Testing
+## Report-only mode
 
-- `/security-posture --test`
-
-If `--test` is detected, skip the script setup and Steps 0–4 and jump straight to Step 5 (build-action-list.py reads whatever's already in ~/.cache/security-posture/). Don't gather any new data.
+If `--report` is detected, skip the script setup and Steps 0–4 and jump straight to Step 5 (build-action-list.py reads whatever's already in ~/.cache/security-posture/). Don't gather any new data.
 
 
 ## Script Setup
