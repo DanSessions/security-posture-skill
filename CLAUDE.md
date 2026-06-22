@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A standalone Claude Code skill (`/security-posture`) that aggregates security findings from SonarQube and Snyk into a single prioritised report. It is designed to be used across projects, not tied to any specific codebase.
 
-The skill lives in `skills/security-posture/`. The design spec is in `docs/specs/2026-06-14-security-posture-skill-design.md` and is the authoritative reference for intended behaviour.
+The skill lives in `skills/security-posture/`. The design spec is in `docs/specs/2026-06-16-security-posture-skill-design.md` and is the authoritative reference for intended behaviour.
 
 ## Skill File Conventions
 
