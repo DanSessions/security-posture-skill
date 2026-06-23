@@ -235,9 +235,9 @@ The script writes two files:
 
 Read `~/.cache/security-posture/security_posture_report.md` and output its contents verbatim. Do not reformat, reorder, renumber, or paraphrase — the script has already produced the correct markdown. Output the file contents exactly as-is.
 
-Then output this prompt as your own message:
-
-> Reply with a number to drill into any item, a letter (e.g. `a`) to drill into any hotspot, or `go` to work through them all.
+Then read `hotspot_count` from `~/.cache/security-posture/action_list.json` and output the appropriate prompt as your own message:
+- If `hotspot_count > 0`: *Reply with a number to drill into any item, a letter (e.g. `a`) to drill into any hotspot, or `go` to work through them all.*
+- If `hotspot_count == 0`: *Reply with a number to drill into any item, or `go` to work through them all.*
 
 ---
 
@@ -256,8 +256,8 @@ For each item, follow these four steps:
 1. **Restate the finding in full.** Show the file and line number (if applicable), the rule or CVE ID(s), and the affected version. Do not assume the user remembers the summary line.
 2. **Explain what could go wrong.** Two or three plain sentences describing the real-world risk: what an attacker could do, what data or systems are at risk, and under what conditions the vulnerability is exploitable. Avoid jargon — write for someone who is not a security specialist.
 3. **Give a concrete remediation step**, based on the item type:
-   - **`snyk_base_image_outdated`**: Show the command from `item.detail`. Add which services are affected (`item.services`), the total number of vulnerabilities resolved (`item.fixes_count`), and a breakdown of the package families from `item.resolves` with their severity counts.
-   - **`snyk_oss_upgrade`**: Synthesize the install command from `item.package_manager` and `item.detail` (e.g. `npm install next@15.5.18`). Include the total fixes count and severity breakdown from `item.fixes_breakdown`.
+   - **`base_image_outdated`**: Show the command from `item.detail`. Add which services are affected (`item.services`), the total number of vulnerabilities resolved (`item.fixes_count`), and a breakdown of the package families from `item.resolves` with their severity counts.
+   - **`oss_upgrade`**: Synthesize the install command from `item.package_manager` and `item.detail` (e.g. `npm install next@15.5.18`). Include the total fixes count and severity breakdown from `item.fixes_breakdown`.
    - **`sonar_hotspot`**: Describe what the rule flags and what to look for in the code at `item.file`:`item.line`. Explain how to assess whether this is a real vulnerability or a false positive, and what the safe pattern looks like.
    - **SonarQube vulnerability** (other sources): Offer to invoke the `sonar-fix-issue` skill and explain what it will do before proceeding.
 4. **Ask what to do next.** "Fix it now, skip to the next item, or stop here?" The user decides — do not make go/no-go calls.
