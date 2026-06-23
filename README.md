@@ -40,6 +40,8 @@ Re-render the report from existing cache without re-scanning.
 ## Example Output
 
 ```
+Security Posture — my-project (main)
+
 🔴 Action Required — 1 Critical · 4 High · 2 security hotspots unreviewed
 
 What Needs Fixing
@@ -49,11 +51,11 @@ What Needs Fixing
 Affects: api, ui services. Rebuild-only — no application code changes.
 
 Option A (recommended): switch to node:20.20.2-alpine3.23
-→ docker pull node:20.20.2-alpine3.23 && docker compose build
+Edit api/Dockerfile and ui/Dockerfile — change the FROM line to node:20.20.2-alpine3.23, then run docker compose build.
 Fixes 8 Critical, 31 High, 21 Medium (15 vulns remain). Eliminates imagemagick and openssh OS package CVEs.
 
 Option B: upgrade to node:24.17.0
-→ docker pull node:24.17.0 && docker compose build
+Edit api/Dockerfile and ui/Dockerfile — change the FROM line to node:24.17.0, then rebuild with docker compose build.
 Fixes 3 Critical, 18 High, 13 Medium (353 vulns remain). May only partially address OS package CVEs.
 
 2. [HIGH] Upgrade next
@@ -102,12 +104,13 @@ These require human review, not code changes — confirm whether each is exploit
 [Blocking gate] .github/workflows/sonarcloud.yml:19 (githubactions:S7637) — Use full commit SHA hash for this dependency.
 
 Quality Gate: FAILED
-
-    Security Rating    C  (need A)
-    Hotspots Reviewed  50%  (need 100%)
+  Security Rating    C  (need A)
+  Hotspots Reviewed  50%  (need 100%)
 
 49 Medium and 536 Low severity findings are not shown — address the items above first, then re-run /security-posture to reassess.
 ```
+
+Reply with a number to drill into any item, a letter (e.g. `a`) to drill into any hotspot, or `go` to work through them all.
 
 ## What It Reports
 

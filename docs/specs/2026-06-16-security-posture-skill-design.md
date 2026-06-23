@@ -1,7 +1,7 @@
 # Security Posture Skill — Design Spec
 
 **Date:** 2026-06-16  
-**Last updated:** 2026-06-16  
+**Last updated:** 2026-06-23  
 **Status:** Approved  
 **Skill name:** `security-posture`
 
@@ -55,6 +55,7 @@ Both tools are checked before running anything. If either check fails, the skill
 
 Runs `check-sonar.sh` to verify:
 - `sonar` is available on the PATH
+- The SonarQube API is reachable and authenticated (`sonar list projects` succeeds)
 - The MCP tool `mcp__sonarqube__get_project_quality_gate_status` is available in the session
 
 If either is missing, the skill tells the user to run `/sonar-integrate` and restart their Claude Code session.
@@ -85,7 +86,7 @@ Then restart your Claude Code session and re-run /security-posture.
 | Security Hotspots | `mcp__sonarqube__search_security_hotspots` |
 | SonarQube Vulnerabilities | `gather-sonar-issues.sh` + `filter-sonar-vulnerabilities.py` |
 | Snyk OSS CVEs | `gather-snyk-oss.sh` + `deduplicate-snyk-oss.py` + `extract-snyk-recommendations.py` |
-| Snyk Container | `discover-docker-targets.py` + `scan-all-container-images.py` + `deduplicate-container-findings.py` |
+| Snyk Container | `discover-docker-targets.py` + `scan-all-container-images.py` + `deduplicate-container-findings.py` + `extract-snyk-recommendations.py` |
 
 After all scans complete, `extract-snyk-recommendations.py` groups Snyk findings into actionable upgrade recommendations, and `build-action-list.py` merges everything into the final report.
 
@@ -166,9 +167,9 @@ Each hotspot item explains what the reviewer should look for and what the safe p
 
 Source: `gather-sonar-issues.sh` + `filter-sonar-vulnerabilities.py`
 
-Confirmed `VULNERABILITY` type issues only. Findings appear with their native SonarQube severity labels: BLOCKER, CRITICAL, MAJOR, MINOR, INFO.
+Confirmed `VULNERABILITY` type issues only. SonarQube severity labels are mapped to the common scale before display: BLOCKER and CRITICAL → Critical; MAJOR → High; MINOR → Medium; INFO → Low.
 
-BLOCKER, CRITICAL, and MAJOR findings appear in the numbered action list. MINOR and INFO are suppressed to the count summary. Each action item offers to invoke `sonar-fix-issue` for guided remediation.
+Critical and High findings appear in the numbered action list. Medium and Low are suppressed to the count summary. Each action item offers to invoke `sonar-fix-issue` for guided remediation.
 
 ### Snyk OSS CVEs
 
