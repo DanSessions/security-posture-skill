@@ -108,9 +108,9 @@ Quality Gate: FAILED
   Hotspots Reviewed  50%  (need 100%)
 
 49 Medium and 536 Low severity findings are not shown — address the items above first, then re-run /security-posture to reassess.
-```
 
 Reply with a number to drill into any item, a letter (e.g. `a`) to drill into any hotspot, or `go` to work through them all.
+```
 
 ## What It Reports
 
