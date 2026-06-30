@@ -57,16 +57,35 @@ Both tools must be available before proceeding. If either check fails, stop imme
 ~/.claude/skills/security-posture/scripts/check-sonar.sh
 ```
 
+The script uses distinct exit codes:
+- **Exit 0** — CLI found and API reachable. Continue.
+- **Exit 1** — CLI not found. Stop and tell the user:
+  ```
+  SonarQube CLI not found.
+
+  To set up:
+    Run /sonar-integrate and follow the instructions.
+    Then restart your Claude Code session and re-run /security-posture.
+  ```
+- **Exit 2** — CLI found but API unreachable (auth or connectivity). Stop and tell the user:
+  ```
+  SonarQube authentication has expired or the server is unreachable.
+
+  To fix:
+    Run: sonar auth login
+    Then re-run /security-posture.
+  ```
+
 Use ToolSearch to load the SonarQube MCP tool schemas — this also confirms the tools are available in your session:
 
 ```
 ToolSearch(query: "select:mcp__sonarqube__get_project_quality_gate_status,mcp__sonarqube__search_security_hotspots")
 ```
 
-If ToolSearch returns no matching tools, or the script check fails, stop and tell the user:
+If ToolSearch returns no matching tools, stop and tell the user:
 
 ```
-SonarQube is not configured for this session.
+SonarQube MCP tools are not available in this session.
 
 To set up:
   Run /sonar-integrate and follow the instructions.
